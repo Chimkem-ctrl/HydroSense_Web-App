@@ -1,6 +1,24 @@
 /* Shared glass look, type scale and spacing for every authenticated page.
    Colours come from the role variables in design-system/tokens.css; sizes from styles/tokens.css. */
 
+.glass-shell .profile-page .profile-layout { align-items: stretch; }
+.glass-shell .profile-page .profile-layout > div { min-width: 0; }
+.glass-shell .profile-page .profile-preference-section { display: grid; align-content: start; gap: 12px; scroll-margin-top: 20px; }
+.glass-shell .profile-page .profile-preference-section + .profile-preference-section { padding-top: 16px; border-top: 1px solid var(--control-border); }
+.glass-shell .profile-page .profile-options { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.glass-shell .profile-page #device-maintenance { grid-column: auto; }
+.glass-shell .profile-page .profile-maintenance-fields { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px; }
+.glass-shell .profile-page .profile-maintenance-fields .profile-actions { align-items: end; }
+.glass-shell .profile-page .profile-reboot-action { flex: 1 1 0; min-width: max-content; }
+.glass-shell .profile-page .profile-maintenance-fields .profile-reboot-action .button { width: 100%; }
+.glass-shell .profile-page .profile-details > .profile-contact-pair { gap: 0 12px; padding: 0; border: 0; }
+.glass-shell .profile-page .profile-contact-pair > dt, .glass-shell .profile-page .profile-contact-pair > dd { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.glass-shell .profile-page .profile-contact-pair > :nth-last-child(-n+2) { border-bottom: 0; padding-bottom: 0; }
+@media (max-width: 900px) {
+  .glass-shell .profile-page .profile-layout { grid-template-columns: 1fr; }
+  .glass-shell .profile-page .profile-card { grid-column: auto; }
+}
+
 .glass-shell.app-shell {
   font-size: var(--font-body);
 }

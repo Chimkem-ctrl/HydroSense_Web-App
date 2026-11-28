@@ -1,6 +1,6 @@
 import { Workbook } from 'exceljs/dist/exceljs.bare';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { formatMeasuredParameterLabel, toCsv } from '@hydrosense/shared';
+import { formatMeasuredParameterLabel, formatTankName, toCsv } from '@hydrosense/shared';
 import type { ReportModel } from '@hydrosense/shared';
 import { hatcheryLabel } from '../management';
 
@@ -8,24 +8,26 @@ type ReportRow = [string, string, string];
 export type ReportDataset = 'readings' | 'alerts' | 'activity' | 'calibration' | 'validation';
 
 export function reportDatasetRows(model: ReportModel, dataset: ReportDataset): unknown[][] {
+  const tankName = (id: string) => id === 'hatchery' ? 'Hatchery-wide' : formatTankName(model.tanks.find((tank) => tank.id === id)?.name ?? id);
   switch (dataset) {
     case 'readings':
-      return [['Timestamp (ISO)', 'Tank', 'Temperature °C', 'DO mg/L', 'pH'], ...model.rawReadings.map((row) => [row.timestamp, model.tanks.find((tank) => tank.id === row.tankId)?.name ?? row.tankId, row.temperature, row.doMgL, row.ph])];
+      return [['Timestamp (ISO)', 'Tank', 'Temperature °C', 'DO mg/L', 'pH'], ...model.rawReadings.map((row) => [row.timestamp, tankName(row.tankId), row.temperature, row.doMgL, row.ph])];
     case 'alerts':
-      return [['Created (ISO)', 'Tank', 'Parameter', 'Value', 'Threshold', 'Severity', 'Status', 'Acknowledged by', 'Response note'], ...model.alerts.map((row) => [row.createdAt, row.tankId, formatMeasuredParameterLabel(row.parameter), row.value, row.threshold, row.severity, row.status, row.acknowledgedBy ?? '', row.note ?? ''])];
+      return [['Created (ISO)', 'Tank', 'Parameter', 'Value', 'Threshold', 'Severity', 'Status', 'Acknowledged by', 'Response note'], ...model.alerts.map((row) => [row.createdAt, tankName(row.tankId), formatMeasuredParameterLabel(row.parameter), row.value, row.threshold, row.severity, row.status, row.acknowledgedBy ?? '', row.note ?? ''])];
     case 'activity':
-      return [['Occurred (ISO)', 'Kind', 'Type', 'Tank / scope', 'Details', 'Operator'], ...model.activityLogs.map((row) => [row.occurredAt, row.kind, row.type, row.tankId, row.notes, row.operator])];
+      return [['Occurred (ISO)', 'Kind', 'Type', 'Tank / scope', 'Details', 'Operator'], ...model.activityLogs.map((row) => [row.occurredAt, row.kind, row.type, tankName(row.tankId), row.notes, row.operator])];
     case 'calibration':
-      return [['Date (ISO)', 'Tank', 'Parameter', 'Standard', 'Before', 'After', 'User', 'Next due (ISO)'], ...model.calibrationLogs.map((row) => [row.date, row.tankId, formatMeasuredParameterLabel(row.parameter), row.standard, row.before, row.after, row.user, row.nextDue])];
+      return [['Date (ISO)', 'Tank', 'Parameter', 'Standard', 'Before', 'After', 'User', 'Next due (ISO)'], ...model.calibrationLogs.map((row) => [row.date, tankName(row.tankId), formatMeasuredParameterLabel(row.parameter), row.standard, row.before, row.after, row.user, row.nextDue])];
     case 'validation':
       return [['Parameter', 'HydroSense mean', 'Reference', 'Error', '% error', 'Tolerance', 'Result'], ...model.validationRows.map((row) => [formatMeasuredParameterLabel(row.parameter), row.hydrosenseMean, row.reference, row.error, row.pctError, row.tolerance, row.pass ? 'pass' : 'fail'])];
   }
 }
 
 export function reportRows(report: ReportModel): ReportRow[] {
+  const tankName = (id: string) => formatTankName(report.tanks.find((tank) => tank.id === id)?.name ?? id);
   const rows: ReportRow[] = [
     ['Report', 'ID', report.id],
-    ['Report', 'Tanks', report.tanks.map((tank) => tank.name).join(', ')],
+    ['Report', 'Tanks', report.tanks.map((tank) => formatTankName(tank.name)).join(', ')],
     ['Report', 'Hatchery', [...new Set(report.tanks.map((tank) => hatcheryLabel(tank.site)))].join(', ')],
     ['Report', 'Period', `${report.range.from} - ${report.range.to}`],
     ['Report', 'Prepared by', `${report.generatedBy.name} (${report.generatedBy.role})`],
@@ -38,12 +40,12 @@ export function reportRows(report: ReportModel): ReportRow[] {
   }
   if (report.sections.includes('alerts')) {
     for (const alert of report.alerts) {
-      rows.push(['Alerts', `${alert.createdAt} ${alert.tankId}`, `${formatMeasuredParameterLabel(alert.parameter)}: ${alert.value}; ${alert.severity}; ${alert.status}; ${alert.note ?? ''}`]);
+      rows.push(['Alerts', `${alert.createdAt} ${tankName(alert.tankId)}`, `${formatMeasuredParameterLabel(alert.parameter)}: ${alert.value}; ${alert.severity}; ${alert.status}; ${alert.note ?? ''}`]);
     }
   }
   if (report.sections.includes('raw-readings')) {
     for (const reading of report.rawReadings) {
-      rows.push(['Readings', `${reading.timestamp} ${reading.tankId}`, `Temperature: ${reading.temperature} C; DO: ${reading.doMgL} mg/L; pH: ${reading.ph}`]);
+      rows.push(['Readings', `${reading.timestamp} ${tankName(reading.tankId)}`, `Temperature: ${reading.temperature} C; DO: ${reading.doMgL} mg/L; pH: ${reading.ph}`]);
     }
   }
   return rows;

@@ -2,7 +2,7 @@ import { Plus, Signal, Wifi, WifiOff, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { can, formatManilaDateTime, getRaisingDay, isValidMeasurement, recentWifiSignal } from '@hydrosense/shared';
+import { can, formatManilaDateTime, formatTankName, getRaisingDay, isValidMeasurement, recentWifiSignal } from '@hydrosense/shared';
 import type { AlertItem, Reading, Tank } from '@hydrosense/shared';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../app/api';
@@ -14,6 +14,7 @@ import { PageHeading } from '../components/common/PageHeading';
 import { ConfirmActionDialog } from '../components/common/ConfirmActionDialog';
 import { Select } from '../components/common/Select';
 import { EmptyState, ErrorState, LoadingState, StaleQueryState } from '../components/common/States';
+import { Esp32Setup } from '../components/readings/Esp32Setup';
 import { calculateTrendStatistics, countMissingSamples, prepareTrendRows, threeHourTicks } from '@hydrosense/shared';
 import type { TrendParameter } from '@hydrosense/shared';
 
@@ -120,7 +121,7 @@ export default function TankOverviewPage() {
     mutationFn: ({ tank, changedBy }: { tank: Omit<Tank, 'id'>; changedBy: string }) => api.createTank(tank, changedBy),
     onSuccess: async (tank) => {
       setFormError('');
-      setFormMessage(`${tank.name} registered and hardware ${tank.deviceId} linked. ${DATA_MODE === 'mock' ? 'Mock monitoring data is active.' : 'The device will appear online after its first heartbeat.'}`);
+      setFormMessage(`${formatTankName(tank.name)} registered and hardware ${tank.deviceId} linked. ${DATA_MODE === 'mock' ? 'Mock monitoring data is active.' : 'The device will appear online after its first heartbeat.'}`);
       setTankId(tank.id);
       setShowRegisterForm(false);
       await Promise.all([
@@ -237,7 +238,7 @@ export default function TankOverviewPage() {
                     const validStartDate = /^\d{4}-\d{2}-\d{2}$/.test(tank.rearingStartDate) && !Number.isNaN(Date.parse(`${tank.rearingStartDate}T00:00:00+08:00`));
                     const raisingDay = validStartDate ? getRaisingDay(tank.rearingStartDate) : null;
                     return <tr key={tank.id}>
-                      <td><strong>{tank.name}</strong><span className="tank-overview-subtext">{tank.deviceId}</span></td>
+                      <td><strong>{formatTankName(tank.name)}</strong><span className="tank-overview-subtext">{tank.deviceId}</span></td>
                       <td>{raisingDay === null ? <span>Invalid rearing start date</span> : <span className="tank-day-progress"><i aria-hidden="true"><b style={{ width: `${raisingDay / 21 * 100}%` }} /></i>{raisingDay} / 21</span>}</td>
                       <td className="table-numeric">{reading ? isValidMeasurement('temperature', reading.temperature) ? reading.temperature.toFixed(1) : 'Check probe' : '—'}</td>
                       <td className="table-numeric">{reading ? isValidMeasurement('do', reading.doMgL) ? reading.doMgL.toFixed(1) : 'Check probe' : '—'}</td>
@@ -259,12 +260,13 @@ export default function TankOverviewPage() {
               </table>
             </div>
           </section>
-          {selectedTank && <TankDataQuality tankId={selectedTank.id} tankName={selectedTank.name} />}
+          {selectedTank && <TankDataQuality tankId={selectedTank.id} tankName={formatTankName(selectedTank.name)} />}
         </>
       )}
+      {can(role, 'esp32Setup') && <Esp32Setup deviceId={visibleTanks.find((tank) => tank.id === tankId)?.deviceId} />}
       {tankToRemove && <ConfirmActionDialog
         title="Remove tank?"
-        message={`Are you sure you want to remove ${tankToRemove.name} and unlink hardware ${tankToRemove.deviceId}? This cannot be undone.`}
+        message={`Are you sure you want to remove ${formatTankName(tankToRemove.name)} and unlink hardware ${tankToRemove.deviceId}? This cannot be undone.`}
         confirmLabel="Remove tank"
         disabled={deleteTank.isPending}
         onCancel={() => setTankToRemove(null)}

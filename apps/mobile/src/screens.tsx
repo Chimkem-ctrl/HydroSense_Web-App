@@ -21,11 +21,13 @@ import {
   activityInHatchery,
   buildReport,
   calculateTrendStatistics,
+  chartPalette,
   can,
   comparisonStatistics,
   countMissingSamples,
   formatManilaDateTime,
   formatMeasuredParameterLabel,
+  formatTankName,
   formatParameter,
   generateReportId,
   getManilaDateString,
@@ -93,7 +95,7 @@ function TankPicker({ horizontal = false }: { horizontal?: boolean }) {
   if (isLoading) return <StateMessage message="Loading tanks…" loading />;
   if (error) return <Card><StateMessage message={`Could not load tanks: ${error.message}`} /><Button label="Retry tank list" onPress={refetch} secondary /></Card>;
   if (tanks.length === 0) return <StateMessage message="No tanks are available for this account." />;
-  const chips = tanks.map((tank) => <Pressable accessibilityRole="button" accessibilityState={{ selected: tank.id === tankId }} key={tank.id} onPress={() => setTankId(tank.id)} style={{ minHeight: horizontal ? 34 : 48, height: horizontal ? 34 : undefined, alignItems: horizontal ? 'center' : undefined, justifyContent: 'center', borderRadius: horizontal ? uiScale.radius.control : uiScale.radius.pill, borderWidth: 1, borderColor: tank.id === tankId ? colors.teal : colors.border, paddingVertical: uiScale.spacing[1], paddingHorizontal: uiScale.spacing[3], backgroundColor: tank.id === tankId ? colors.selected : horizontal ? colors.glassControl : colors.surface }}><Text numberOfLines={1} style={{ color: tank.id === tankId ? colors.teal : colors.ink, fontWeight: '700', fontSize: horizontal ? uiScale.type.caption : uiScale.type.body }}>{horizontal && tank.name === tank.name.toLocaleUpperCase() ? tank.name.toLocaleLowerCase().replace(/\b\w/g, (letter) => letter.toLocaleUpperCase()) : tank.name}</Text></Pressable>);
+  const chips = tanks.map((tank) => <Pressable accessibilityRole="button" accessibilityState={{ selected: tank.id === tankId }} key={tank.id} onPress={() => setTankId(tank.id)} style={{ minHeight: horizontal ? 34 : 48, height: horizontal ? 34 : undefined, alignItems: horizontal ? 'center' : undefined, justifyContent: 'center', borderRadius: horizontal ? uiScale.radius.control : uiScale.radius.pill, borderWidth: 1, borderColor: tank.id === tankId ? colors.teal : colors.border, paddingVertical: uiScale.spacing[1], paddingHorizontal: uiScale.spacing[3], backgroundColor: tank.id === tankId ? colors.selected : horizontal ? colors.glassControl : colors.surface }}><Text numberOfLines={1} style={{ color: tank.id === tankId ? colors.teal : colors.ink, fontWeight: '700', fontSize: horizontal ? uiScale.type.caption : uiScale.type.body }}>{formatTankName(tank.name)}</Text></Pressable>);
   return horizontal
     ? <ScrollView horizontal showsHorizontalScrollIndicator accessibilityLabel="Select tank" contentContainerStyle={{ gap: uiScale.spacing[2], alignItems: 'stretch' }}>{chips}</ScrollView>
     : <View accessibilityLabel="Select tank" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>{chips}</View>;
@@ -162,7 +164,6 @@ export function HomeScreen({ navigation }: Props<'Home'>) {
   const { user } = useSession();
   const [now, setNow] = useState(Date.now);
   const [networkConnected, setNetworkConnected] = useState<boolean | null>(null);
-  const [setupError, setSetupError] = useState('');
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
@@ -214,16 +215,6 @@ export function HomeScreen({ navigation }: Props<'Home'>) {
         </View>)}
       </Card>
     </>}
-    <Card title="ESP32 Setup">
-      <Text style={{ color: colors.ink }}>Connect to HydroSense-Setup-XXXX using password hydrosense. If it is not visible, press and release RESET, then immediately hold BOOT for about five seconds.</Text>
-      <Text style={{ color: colors.ink }}>Open the setup page and enter the Wi-Fi network, password and registered tank device ID{tank?.deviceId ? ` (${tank.deviceId})` : ''}. Setup sends credentials over an unencrypted local connection; use it only in a trusted environment.</Text>
-      <Button label="Open ESP32 setup page" secondary onPress={() => {
-        setSetupError('');
-        void Linking.openURL('http://192.168.4.1').catch(() => setSetupError('Could not open the setup page. Connect to the ESP32 hotspot and open http://192.168.4.1 in a browser.'));
-      }} />
-      {setupError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{setupError}</Text> : null}
-      <Text style={{ color: colors.muted }}>The ESP32 restarts after saving. Reconnect your phone to its usual network afterward.</Text>
-    </Card>
   </Page>;
 }
 
@@ -234,7 +225,7 @@ function TankSummaryCard({ tank, onOpen, onRemove, removeDisabled = false }: { t
   const device = statuses.data?.find((item) => item.deviceId === tank.deviceId);
   const day = getRaisingDay(tank.rearingStartDate);
   const freshness = reading.data ? readingFreshness(reading.data.timestamp, device?.online) : null;
-  return <Card title={tank.name} action={!statuses.isLoading && !statuses.isError ? <Text style={{ color: device ? device.online ? colors.normal : colors.critical : colors.muted, fontWeight: '700' }}>{device ? device.online ? 'Online' : 'Offline' : 'No device status'}</Text> : undefined}>
+  return <Card title={formatTankName(tank.name)} action={!statuses.isLoading && !statuses.isError ? <Text style={{ color: device ? device.online ? colors.normal : colors.critical : colors.muted, fontWeight: '700' }}>{device ? device.online ? 'Online' : 'Offline' : 'No device status'}</Text> : undefined}>
     <Text style={{ color: colors.muted }}>{tank.deviceId} · Rearing day {day} of 21</Text>
     <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 21, now: day }} style={{ height: 6, backgroundColor: colors.border, borderRadius: 3 }}><View style={{ width: `${day / 21 * 100}%`, height: 6, backgroundColor: colors.teal, borderRadius: 3 }} /></View>
     {statuses.isLoading ? <StateMessage message="Loading connection…" loading /> : statuses.isError ? <StateMessage message={`Could not load connection: ${statuses.error.message}`} /> : null}
@@ -251,7 +242,7 @@ function TankSummaryCard({ tank, onOpen, onRemove, removeDisabled = false }: { t
 }
 
 export function TanksScreen({ navigation }: Props<'Tanks'>) {
-  const { tanks, allTanks, setTankId, isLoading, error, refetch } = useTankSelection();
+  const { tanks, tankId, allTanks, setTankId, isLoading, error, refetch } = useTankSelection();
   const { user } = useSession();
   const { colors } = useTheme();
   const canRegisterTank = canAccess(user?.role ?? null, 'registerTank');
@@ -263,6 +254,8 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
   const [deviceId, setDeviceId] = useState('');
   const [tankToRemove, setTankToRemove] = useState<{ id: string; name: string } | null>(null);
   const [siteOpen, setSiteOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupError, setSetupError] = useState('');
   const profile = useQuery({
     queryKey: ['profile', user?.id],
     queryFn: () => {
@@ -283,9 +276,9 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
       const tankSite = user?.role === 'manager' ? profile.data?.site?.trim() : site.trim();
       if (user?.role === 'manager' && !tankSite) throw new Error('Your account has no assigned hatchery. Contact an administrator.');
       if (!name.trim() || !tankSite || !deviceId.trim()) throw new Error('Enter a tank name, hatchery and hardware ID.');
-      const tankName = name.trim().toLowerCase();
+      const tankName = formatTankName(name.trim()).toLowerCase();
   const hardwareId = deviceId.trim().toLowerCase();
-  if (allTanks.some((item) => hatcheryId(item.site) === hatcheryId(tankSite) && item.name.trim().toLowerCase() === tankName)) throw new Error(`A tank named "${name.trim()}" already exists at this location.`);
+  if (allTanks.some((item) => hatcheryId(item.site) === hatcheryId(tankSite) && formatTankName(item.name.trim()).toLowerCase() === tankName)) throw new Error(`A tank named "${name.trim()}" already exists at this location.`);
   if (allTanks.some((item) => item.deviceId.trim().toLowerCase() === hardwareId)) throw new Error(`Hardware ID "${deviceId.trim()}" is already linked to another tank.`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(rearingStartDate) || !Number.isFinite(Date.parse(`${rearingStartDate}T00:00:00Z`)) || new Date(`${rearingStartDate}T00:00:00Z`).toISOString().slice(0, 10) !== rearingStartDate) throw new Error('Enter a valid rearing start date in YYYY-MM-DD format.');
       return api.createTank({ name: name.trim(), site: tankSite, rearingStartDate, deviceId: deviceId.trim() }, user?.name ?? '');
@@ -306,6 +299,7 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
   function confirmRemove(tank: { id: string; name: string }) {
     setTankToRemove(tank);
   }
+  const selectedTank = tanks.find((tank) => tank.id === tankId);
   return <Page>
     <Title icon={<Waves size={23} color={colors.teal} />} detail="Select a tank to view its live readings">Tanks</Title>
     {canRegisterTank && <Button label="Register tank" icon={<Plus size={18} color="white" />} onPress={() => { register.reset(); setFormOpen(true); }} />}
@@ -327,7 +321,7 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
     </Modal>
     <GlassDialog solid visible={Boolean(tankToRemove)} onDismiss={() => { if (!remove.isPending) setTankToRemove(null); }}>
       <Dialog.Title style={{ marginTop: 24, color: colors.ink }}>Remove Tank?</Dialog.Title>
-      <Dialog.Content><Text style={{ color: colors.ink, fontSize: 15, lineHeight: 22 }}>Are you sure you want to remove {tankToRemove?.name}? This cannot be undone.</Text></Dialog.Content>
+      <Dialog.Content><Text style={{ color: colors.ink, fontSize: 15, lineHeight: 22 }}>Are you sure you want to remove {formatTankName(tankToRemove?.name ?? 'Unknown tank')}? This cannot be undone.</Text></Dialog.Content>
       <Dialog.Actions style={{ justifyContent: 'flex-end', gap: 8, paddingHorizontal: 16, paddingBottom: 16 }}>
         <Pressable accessibilityRole="button" disabled={remove.isPending} onPress={() => setTankToRemove(null)} style={{ minHeight: 42, justifyContent: 'center', paddingHorizontal: 14 }}><Text style={{ color: colors.ink, fontWeight: '700' }}>Cancel</Text></Pressable>
         <Pressable accessibilityRole="button" disabled={remove.isPending} onPress={() => {
@@ -337,6 +331,22 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
         }} style={{ minHeight: 42, justifyContent: 'center', paddingHorizontal: 14, borderRadius: uiScale.radius.pill, backgroundColor: colors.critical }}><Text style={{ color: '#fff', fontWeight: '700' }}>Remove tank</Text></Pressable>
       </Dialog.Actions>
     </GlassDialog>
+    {canAccess(user?.role ?? null, 'esp32Setup') && <Card title="ESP32 Setup" action={<Pressable accessibilityRole="button" accessibilityLabel="ESP32 Setup" accessibilityState={{ expanded: setupOpen }} onPress={() => setSetupOpen(!setupOpen)} style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>{setupOpen ? <ChevronUp size={20} color={colors.muted} /> : <ChevronDown size={20} color={colors.muted} />}</Pressable>}>
+      {setupOpen && <>
+        <Text style={{ color: colors.ink }}>1. Connect to HydroSense-Setup-XXXX (password: hydrosense; if not visible, press RESET then hold BOOT for about 5 seconds).</Text>
+        <View style={{ gap: uiScale.spacing[2] }}>
+          <Text style={{ color: colors.ink }}>2. Open the setup page and enter the Wi-Fi network, Wi-Fi password, and Hardware ID.</Text>
+          {selectedTank?.deviceId ? <View style={{ alignSelf: 'flex-start', maxWidth: '100%', backgroundColor: colors.selected, borderColor: colors.border, borderWidth: 1, borderRadius: uiScale.radius.control, paddingHorizontal: uiScale.spacing[2], paddingVertical: uiScale.spacing[1] }}><Text selectable style={{ color: colors.teal, fontWeight: '700' }}>Hardware ID: {selectedTank.deviceId}</Text></View> : null}
+        </View>
+        <Text style={{ color: colors.ink }}>3. Reconnect to your usual network after the ESP32 restarts.</Text>
+        <Button label="Open ESP32 Setup Page" soft onPress={() => {
+          setSetupError('');
+          void Linking.openURL('http://192.168.4.1').catch(() => setSetupError('Could not open the setup page. Connect to the ESP32 hotspot and open http://192.168.4.1 in a browser.'));
+        }} />
+        {setupError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{setupError}</Text> : null}
+        <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>Setup uses an unencrypted local connection. Use it only in a trusted place.</Text>
+      </>}
+    </Card>}
   </Page>;
 }
 
@@ -433,7 +443,7 @@ export function AlertsScreen({ navigation }: Props<'Alerts'>) {
           </View>
         </View>
         <Text style={{ color: statusColor, fontWeight: '700' }}>{alert.severity === 'critical' ? 'Critical' : 'Warning'}</Text>
-        <Text style={{ color: colors.ink, lineHeight: 20 }}><Text style={{ color: colors.muted }}>Tank: </Text>{tanks.find((tank) => tank.id === alert.tankId)?.name ?? 'Unknown tank'}</Text>
+        <Text style={{ color: colors.ink, lineHeight: 20 }}><Text style={{ color: colors.muted }}>Tank: </Text>{formatTankName(tanks.find((tank) => tank.id === alert.tankId)?.name ?? 'Unknown tank')}</Text>
         <Text style={{ color: colors.ink, lineHeight: 20 }}><Text style={{ color: colors.muted }}>Value: </Text>{alert.value}{'  '}<Text style={{ color: colors.muted }}>Threshold: </Text>{alert.threshold}</Text>
         <Text style={{ color: colors.muted, lineHeight: 20 }}>{formatManilaDateTime(alert.createdAt)} PHT</Text>
       </View>;
@@ -508,7 +518,7 @@ export function AlertDetailScreen({ route }: RootProps<'AlertDetail'>) {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: uiScale.spacing[2] }}><SeverityBadge severity={alert.severity} /><Text style={{ color: colors.ink, fontSize: uiScale.type.section, fontWeight: '700', flexShrink: 1 }}>{formatMeasuredParameterLabel(alert.parameter)}</Text></View>
       {tanksError && <><StateMessage message={`Could not load tanks: ${tanksError.message}`} /><Button label="Retry tank list" secondary onPress={refetchTanks} /></>}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>
-        {[['Tank', tanksLoading ? 'Loading…' : allTanks.find((tank) => tank.id === alert.tankId)?.name ?? 'Unknown tank'], ['Value', String(alert.value)], ['Threshold', alert.threshold], ['Status', alert.status]].map(([label, value]) => <View key={label} style={{ flexBasis: '48%', flexGrow: 1, minWidth: 0, backgroundColor: colors.glassControl, borderRadius: uiScale.radius.control, padding: uiScale.spacing[2], gap: uiScale.spacing[1] }}><Text style={{ color: colors.muted }}>{label}</Text><Text style={{ color: colors.ink, fontWeight: '700' }}>{value}</Text></View>)}
+        {[['Tank', tanksLoading ? 'Loading…' : formatTankName(allTanks.find((tank) => tank.id === alert.tankId)?.name ?? 'Unknown tank')], ['Value', String(alert.value)], ['Threshold', alert.threshold], ['Status', alert.status]].map(([label, value]) => <View key={label} style={{ flexBasis: '48%', flexGrow: 1, minWidth: 0, backgroundColor: colors.glassControl, borderRadius: uiScale.radius.control, padding: uiScale.spacing[2], gap: uiScale.spacing[1] }}><Text style={{ color: colors.muted }}>{label}</Text><Text style={{ color: colors.ink, fontWeight: '700' }}>{value}</Text></View>)}
       </View>
       <View style={{ gap: uiScale.spacing[1] }}>
         <Text style={{ color: colors.ink, fontWeight: '700' }}>Timeline</Text>
@@ -540,7 +550,8 @@ export function AlertDetailScreen({ route }: RootProps<'AlertDetail'>) {
 }
 
 export function TrendsScreen() {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  const chartColors = chartPalette[mode];
   const { user } = useSession();
   const { tanks, tankId, setTankId, isLoading: tanksLoading, error: tanksError, refetch: refetchTanks } = useTankSelection();
   const [days, setDays] = useState(1);
@@ -585,7 +596,7 @@ export function TrendsScreen() {
   });
   const frequency = [...alertCounts.entries()].sort(([a], [b]) => a.localeCompare(b));
   const maxAlerts = Math.max(1, ...frequency.map(([, count]) => count.warning + count.critical));
-  const tankOptions = tanks.map((tank) => ({ value: tank.id, label: tank.name }));
+  const tankOptions = tanks.map((tank) => ({ value: tank.id, label: formatTankName(tank.name) }));
   const number = (value: number | null, digits = 2) => value === null || !Number.isFinite(value) ? '—' : value.toFixed(digits);
   const safeRange = (parameter: TrendParameter) => parameter.safeMin === undefined ? parameter.safeMax === undefined ? 'Not configured' : `≤${parameter.safeMax} ${parameter.unit}` : parameter.safeMax === undefined ? `≥${parameter.safeMin} ${parameter.unit}` : `${parameter.safeMin}–${parameter.safeMax} ${parameter.unit}`;
   const selectedParameter = parameters.find((parameter) => parameter.key === expanded);
@@ -610,8 +621,8 @@ export function TrendsScreen() {
   }
   const exportDisabled = exporting || !validRange || readings.isLoading || readings.isError || !rows.length || Boolean(readings.data?.truncated);
   return <Page>
-    <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `${hatcheryLabel(selectedTank.site)} · ${selectedTank.name}${rows.length ? ` · Last reading ${formatManilaDateTime(rows[rows.length - 1].timestamp)} PHT` : ''}` : 'Sensor readings'}>Trends</Title>
-    <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => void shareTrends()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
+    <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `Showing data for ${hatcheryLabel(selectedTank.site)} · ${formatTankName(selectedTank.name)}.` : 'Sensor readings'}>Trends</Title>
+    <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => void shareTrends()} style={{ width: 44, height: 44, flexShrink: 0, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
     {!validRange ? <StateMessage message="Enter valid dates in YYYY-MM-DD format, from no later than to, and not after today (PHT)." /> : tanksLoading || (Boolean(tankId) && (readings.isLoading || alerts.isLoading)) || thresholds.isLoading ? <StateMessage message="Loading trend data…" loading /> : tanksError ? <Card><StateMessage message={`Could not load tanks: ${tanksError.message}`} /><Button label="Retry" secondary onPress={refetchTanks} /></Card> : !tankId ? <StateMessage message="No tanks are available for the selected hatchery." /> : readings.isError || thresholds.isError || alerts.isError ? <Card><StateMessage message={`Could not load trends: ${(readings.error ?? thresholds.error ?? alerts.error)?.message}`} /><Button label="Retry" secondary onPress={() => { void readings.refetch(); void thresholds.refetch(); void alerts.refetch(); }} /></Card> : <>
       {readings.data?.truncated && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Some readings could not be loaded. Statistics are incomplete; select a shorter range to export.</Text>}
       <View accessibilityLabel="Latest sensor readings" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>
@@ -640,7 +651,7 @@ export function TrendsScreen() {
           <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>Safe range: {safeRange(parameter)}</Text>
           <TrendChart readings={rows} parameter={parameter} />
           {metricGrid([['Latest', `${number(stat.latest)} ${parameter.unit}`], ['Min / max', `${number(stat.minimum)} / ${number(stat.maximum)}`], ['Mean', number(stat.mean)], ['In range', stat.percentInRange === null ? '—' : `${number(stat.percentInRange, 1)}%`]])}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[3] }}>{[['In-range reading', colors.teal], ['Out-of-range reading', colors.critical], ['Safe range', colors.normal], ['Overnight', colors.teal], ['Offline gap', colors.muted]].map(([label, color]) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[1] }}><View style={{ width: 10, height: 8, borderRadius: label === 'Out-of-range reading' ? uiScale.radius.pill : 2, backgroundColor: color, opacity: label === 'Overnight' || label === 'Offline gap' ? 0.4 : 1 }} /><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{label}</Text></View>)}</View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[3] }}>{[['In-range reading', chartColors.inRange], ['Out-of-range reading', chartColors.outOfRange], ['Safe range', chartColors.safeRange], ['Overnight', chartColors.overnight], ['Offline gap', chartColors.offlineGap]].map(([label, color]) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[1] }}><View style={{ width: 10, height: 8, borderRadius: label === 'Out-of-range reading' ? uiScale.radius.pill : 2, backgroundColor: color, opacity: label === 'Overnight' || label === 'Offline gap' ? 0.4 : 1 }} /><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{label}</Text></View>)}</View>
           {stat.invalidReadings > 0 && <Text style={{ color: colors.warning }}>{stat.invalidReadings} invalid readings excluded. Check probe.</Text>}
         </Card>;
       })}
@@ -661,14 +672,15 @@ export function TrendsScreen() {
   </Page>;
 }
 
-export function StatusScreen() {
+export function StatusScreen({ navigation }: Props<'Status'>) {
   const { colors } = useTheme();
+  const { user } = useSession();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, []);
-  const { tanks, hatchery, isLoading, error, refetch } = useTankSelection();
+  const { tanks, hatchery, setTankId, isLoading, error, refetch } = useTankSelection();
   const statuses = useQuery({ queryKey: ['device-statuses'], queryFn: () => api.listDeviceStatuses(), refetchInterval: 30_000 });
   const devices = getAssignedDevices(statuses.data ?? [], tanks)
     .filter(({ tank }) => hatchery === 'all' || hatcheryId(tank.site) === hatchery);
@@ -678,9 +690,10 @@ export function StatusScreen() {
     <Title icon={<Wifi size={23} color={colors.teal} />} detail="Sensor and connectivity health">System Health</Title>
     {statuses.isLoading || isLoading ? <StateMessage message="Loading device status…" loading /> : statuses.isError || error ? <Card><StateMessage message={`Could not load device status: ${(statuses.error ?? error)?.message}`} /><Button label="Retry" secondary onPress={() => { void statuses.refetch(); refetch(); }} /></Card> : devices.length === 0 ? <StateMessage message="No device status is available." /> : <>
       <Card title="Overview"><DataRow label="Devices" value={`${devices.length}`} /><DataRow label="Online" value={`${reportedDevices.filter((device) => device.online === true).length}`} /><DataRow label="Offline" value={`${reportedDevices.filter((device) => device.online === false).length}`} /><DataRow label="Pending offline records" value={pendingTotal === null ? 'Unavailable' : `${pendingTotal}`} /></Card>
-      {devices.map(({ device, tank }) => <Card key={tank.id} title={tank.name}>
+      {devices.map(({ device, tank }) => <Card key={tank.id} title={formatTankName(tank.name)}>
         <DataRow label="Device" value={tank.deviceId || 'No device assigned'} />
         <DataRow label="Connection" value={!device ? 'Never reported' : typeof device.online !== 'boolean' ? 'Unavailable' : device.online ? 'Online' : 'Offline'} detail={device?.lastSeen && Number.isFinite(Date.parse(device.lastSeen)) ? `Last seen ${formatManilaDateTime(device.lastSeen)} PHT` : undefined} />
+        {canAccess(user?.role ?? null, 'esp32Setup') && (!device || device.online === false) && <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>Device not connecting? Set up the ESP32 from the <Text accessibilityRole="link" onPress={() => { setTankId(tank.id); navigation.navigate('Tanks'); }} style={{ color: colors.teal, textDecorationLine: 'underline' }}>Tanks tab.</Text></Text>}
         <DataRow label="Wi-Fi signal" value={recentWifiSignal(device, now) === null ? 'Unavailable' : `${device?.wifiRssi} dBm`} />
         <DataRow label="Pending offline records" value={device && hasReportedField(device, 'pendingSyncCount') && Number.isFinite(device.pendingSyncCount) ? `${device.pendingSyncCount}` : 'Unavailable'} />
         {device?.invalidParameters && device.invalidParameters.length > 0 && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Check probe: {device.invalidParameters.map(formatMeasuredParameterLabel).join(', ')}{device.probeCheckedAt ? ` · ${formatManilaDateTime(device.probeCheckedAt)} PHT` : ''}</Text>}
@@ -727,7 +740,7 @@ export function ActivityLogsScreen() {
   const { user } = useSession();
   const queryClient = useQueryClient();
   const tanks = useTankSelection();
-  const logs = useQuery({ queryKey: ['activity-logs'], queryFn: () => api.listActivityLogs() });
+  const logs = useQuery({ queryKey: ['activity-logs', tankId], queryFn: () => api.listActivityLogs(tankId), enabled: Boolean(tankId) });
   const [modalKind, setModalKind] = useState<'OPERATION' | 'ENVIRONMENT' | null>(null);
   const [scope, setScope] = useState(tankId);
   const [activityType, setActivityType] = useState<string>(ACTIVITY_OPERATION_TYPES[0]);
@@ -759,6 +772,7 @@ export function ActivityLogsScreen() {
     },
   });
   const filteredLogs = (logs.data ?? [])
+    .filter((log) => log.tankId === tankId)
     .filter((log) => activityInHatchery(log, allTanks, hatchery))
     .filter((log) => kindFilter === 'all' || log.kind === kindFilter)
     .filter((log) => {
@@ -768,7 +782,7 @@ export function ActivityLogsScreen() {
       return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
     })
     .sort((a, b) => String(b.occurredAt ?? '').localeCompare(String(a.occurredAt ?? '')));
-  const tankNames = new Map((tanks.tanks ?? []).map((tank) => [tank.id, tank.name]));
+  const tankNames = new Map((allTanks ?? []).map((tank) => [tank.id, formatTankName(tank.name)]));
   async function shareLogs() {
     setExportingLogs(true);
     try {
@@ -890,7 +904,7 @@ export function ActivityLogsScreen() {
               <Text style={layout.label}>Add an activity record for shift handover.</Text>
             </View>
             <View style={{ flexDirection: width < 360 ? 'column' : 'row', alignItems: width < 360 ? 'stretch' : 'flex-start', gap: uiScale.spacing[2] }}>
-              <FilterDropdown label={modalKind === 'OPERATION' ? 'Tank or scope' : 'Event scope'} summary={scope === 'hatchery' ? 'Entire hatchery' : tanks.tanks.find((tank) => tank.id === scope)?.name ?? 'Unknown tank'} icon={<Droplets size={16} color={colors.teal} />} triggerStyle={{ height: 44, backgroundColor: colors.glassControl }} singleLine value={scope} expanded={expandedFormFilter === 'scope'} onToggle={() => setExpandedFormFilter((current) => current === 'scope' ? null : 'scope')} onChange={(value) => { setScope(value); setExpandedFormFilter(null); }} options={[{ value: 'hatchery', label: 'Entire hatchery' }, ...tanks.tanks.map((tank) => ({ value: tank.id, label: tank.name }))]} />
+              <FilterDropdown label={modalKind === 'OPERATION' ? 'Tank or scope' : 'Event scope'} summary={scope === 'hatchery' ? 'Entire hatchery' : formatTankName(tanks.tanks.find((tank) => tank.id === scope)?.name ?? 'Unknown tank')} icon={<Droplets size={16} color={colors.teal} />} triggerStyle={{ height: 44, backgroundColor: colors.glassControl }} singleLine value={scope} expanded={expandedFormFilter === 'scope'} onToggle={() => setExpandedFormFilter((current) => current === 'scope' ? null : 'scope')} onChange={(value) => { setScope(value); setExpandedFormFilter(null); }} options={[{ value: 'hatchery', label: 'Entire hatchery' }, ...tanks.tanks.map((tank) => ({ value: tank.id, label: formatTankName(tank.name) }))]} />
               <FilterDropdown label={modalKind === 'OPERATION' ? 'Operation type' : 'Event type'} summary={activityType || 'Select type'} icon={<ListFilter size={16} color={colors.teal} />} triggerStyle={{ height: 44, backgroundColor: colors.glassControl }} singleLine value={activityType} expanded={expandedFormFilter === 'type'} onToggle={() => setExpandedFormFilter((current) => current === 'type' ? null : 'type')} onChange={(value) => { setActivityType(value); setExpandedFormFilter(null); }} options={(modalKind === 'OPERATION' ? ACTIVITY_OPERATION_TYPES : ACTIVITY_EVENT_TYPES).map((type) => ({ value: type, label: type }))} />
             </View>
             {modalKind === 'OPERATION' && activityType === 'Water change / exchange' && <View style={layout.dates}>
@@ -1071,8 +1085,8 @@ export function HistoryScreen() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [expandedFilter, setExpandedFilter] = useState<'tank' | 'dates' | 'parameter' | null>(null);
   const parameterOptions = [{ value: 'all', label: 'All Measured' }, { value: 'temperature', label: 'Temperature' }, { value: 'do', label: 'DO' }, { value: 'ph', label: 'pH' }] as const;
-  const tankOptions = tanks.map((tank) => ({ value: tank.id, label: tank.name }));
-  const tankLabel = tanks.find((tank) => tank.id === tankId)?.name ?? 'No tank selected';
+  const tankOptions = tanks.map((tank) => ({ value: tank.id, label: formatTankName(tank.name) }));
+  const tankLabel = formatTankName(tanks.find((tank) => tank.id === tankId)?.name ?? 'No tank selected');
   const parameterLabel = parameterOptions.find((option) => option.value === parameter)?.label ?? 'All measured';
   const query = useQuery({
     queryKey: ['history', tankId, from, to, parameter],
@@ -1127,7 +1141,7 @@ export function HistoryScreen() {
               <View style={{ width: '100%', minWidth: 0, gap: uiScale.spacing[3] }}>{visibleRows.map((row) => <RecordRow key={row.id}
                 icon={<Activity size={20} color={colors.teal} />}
                 title={`${formatManilaDateTime(row.timestamp)} PHT`}
-                caption={tanks.find((tank) => tank.id === row.tankId)?.name ?? 'Unknown tank'}>
+                caption={formatTankName(tanks.find((tank) => tank.id === row.tankId)?.name ?? 'Unknown tank')}>
                 <RecordMetrics items={[{ label: 'Temp °C', value: Number.isFinite(row.temperature) ? row.temperature.toFixed(2) : '—' }, { label: 'DO mg/L', value: Number.isFinite(row.doMgL) ? row.doMgL.toFixed(2) : '—' }, { label: 'pH', value: Number.isFinite(row.ph) ? row.ph.toFixed(2) : '—' }]} />
               </RecordRow>)}</View>
               {rows.length > visibleCount && <Button label="Load more" secondary onPress={() => setVisibleCount((count) => Math.min(rows.length, count + 5))} />}
@@ -1184,7 +1198,7 @@ export function ReportsScreen() {
   const selectedTankLabel = selectedIds.length === tanks.length && tanks.length > 0
     ? 'All tanks'
     : selectedIds.length === 1
-      ? tanks.find((tank) => tank.id === selectedIds[0])?.name ?? '1 tank selected'
+      ? formatTankName(tanks.find((tank) => tank.id === selectedIds[0])?.name ?? '1 tank selected')
       : selectedIds.length > 1 ? `${selectedIds.length} tanks selected` : 'Select tanks';
   const selectedSectionCount = sections.length;
   const datasetLabel = datasetOptions.find((option) => option.value === dataset)?.label ?? 'Raw readings';
@@ -1314,7 +1328,7 @@ export function ReportsScreen() {
       <View style={{ flexDirection: width < 360 ? 'column' : 'row', alignItems: width < 360 ? 'stretch' : 'flex-start', gap: uiScale.spacing[2] }}>
       {tanks.length > 0 && <FilterDropdown label="Tanks included in PDF" summary={selectedTankLabel} icon={<Droplets size={14} color={colors.teal} />} expanded={expandedFilter === 'tanks'} onToggle={() => setExpandedFilter((current) => current === 'tanks' ? null : 'tanks')}>
         <View style={{ gap: uiScale.spacing[2] }}>
-          {tanks.map((tank) => <ReportChoice key={tank.id} kind="checkbox" label={tank.name} selected={selectedIds.includes(tank.id)} onPress={() => setSelectedTanks((current) => {
+          {tanks.map((tank) => <ReportChoice key={tank.id} kind="checkbox" label={formatTankName(tank.name)} selected={selectedIds.includes(tank.id)} onPress={() => setSelectedTanks((current) => {
             const existing = (current ?? (tankId ? [tankId] : [])).filter((id) => tanks.some((available) => available.id === id));
             return existing.includes(tank.id) ? existing.filter((id) => id !== tank.id) : [...existing, tank.id];
           })} />)}
@@ -1350,7 +1364,7 @@ export function ReportsScreen() {
           <View style={{ gap: uiScale.spacing[1], paddingVertical: uiScale.spacing[2], borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <Text style={{ color: colors.muted, fontSize: uiScale.type.caption, fontWeight: '700' }}>Tanks</Text>
             {model.tanks.map((tank, index) => <View key={tank.id} style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[2], borderTopWidth: index ? 1 : 0, borderColor: colors.border, paddingVertical: uiScale.spacing[1] }}>
-              <View style={{ flex: 1, minWidth: 0, gap: uiScale.spacing[1] }}><Text style={{ color: colors.ink, fontWeight: '700' }}>{tank.name}</Text><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{hatcheryLabel(tank.site)}</Text></View>
+              <View style={{ flex: 1, minWidth: 0, gap: uiScale.spacing[1] }}><Text style={{ color: colors.ink, fontWeight: '700' }}>{formatTankName(tank.name)}</Text><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{hatcheryLabel(tank.site)}</Text></View>
             </View>)}
           </View>
           <DataRow label="Generated" value={`${formatManilaDateTime(model.generatedAt)} PHT`} />
@@ -1379,7 +1393,7 @@ export function ReportsScreen() {
         </View>
         {sections.includes('raw-readings') && <View style={{ gap: uiScale.spacing[3] }}>
           <Text style={caption}>Showing first {Math.min(10, model.rawReadings.length)} of {model.rawReadings.length} readings</Text>
-          {model.rawReadings.slice(0, 10).map((row) => <RecordRow key={row.id} icon={<Activity size={20} color={colors.teal} />} title={formatManilaDateTime(row.timestamp)} caption={model.tanks.find((tank) => tank.id === row.tankId)?.name ?? 'Unknown tank'}>
+          {model.rawReadings.slice(0, 10).map((row) => <RecordRow key={row.id} icon={<Activity size={20} color={colors.teal} />} title={formatManilaDateTime(row.timestamp)} caption={formatTankName(model.tanks.find((tank) => tank.id === row.tankId)?.name ?? 'Unknown tank')}>
             <RecordMetrics items={[{ label: 'Temp °C', value: row.temperature.toFixed(2) }, { label: 'DO mg/L', value: row.doMgL.toFixed(2) }, { label: 'pH', value: row.ph.toFixed(2) }]} />
           </RecordRow>)}
         </View>}

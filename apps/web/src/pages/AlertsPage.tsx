@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
-import { can, formatManilaDateTime, formatMeasuredParameterLabel, resolveAlertWithActivityLog, validateAcknowledgeNote } from '@hydrosense/shared';
+import { can, formatManilaDateTime, formatMeasuredParameterLabel, formatTankName, resolveAlertWithActivityLog, validateAcknowledgeNote } from '@hydrosense/shared';
 import type { AlertItem } from '@hydrosense/shared';
 import { api } from '../app/api';
 import { DATA_MODE } from '../app/config';
@@ -118,7 +118,7 @@ export default function AlertsPage() {
   const alertsPageCount = Math.max(1, Math.ceil(items.length / alertsPageSize));
   const currentAlertsPage = Math.min(alertsPage, alertsPageCount - 1);
   const visibleAlerts = items.slice(currentAlertsPage * alertsPageSize, (currentAlertsPage + 1) * alertsPageSize);
-  const tankNames = new Map((tanks.data ?? []).map((tank) => [tank.id, tank.name]));
+  const tankNames = new Map((tanks.data ?? []).map((tank) => [tank.id, formatTankName(tank.name)]));
 
   useEffect(() => {
     if (location.state?.showOpenAlerts === true) {
@@ -162,7 +162,7 @@ export default function AlertsPage() {
       <PageHeading title="Alerts Center" description={`Review alerts, record notes, and check response history for ${tankNames.get(tankId) ?? 'the selected tank'}.`} />
       {visibleTanks.length > 0 && <label className="field alerts-tank-filter">Tank
         <Select value={tankId} onChange={(event) => setTankId(event.target.value)}>
-          {visibleTanks.map((tank) => <option key={tank.id} value={tank.id}>{tank.name}</option>)}
+          {visibleTanks.map((tank) => <option key={tank.id} value={tank.id}>{formatTankName(tank.name)}</option>)}
         </Select>
       </label>}
       {activityError && <p className="state-error" role="alert">The alert was resolved, but its activity log could not be saved: {activityError}</p>}

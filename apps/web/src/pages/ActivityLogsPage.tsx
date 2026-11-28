@@ -8,6 +8,7 @@ import {
   ACTIVITY_OPERATION_TYPES,
   activityInHatchery,
   formatManilaDateTime,
+  formatTankName,
   hatcheryId,
   validateActivityLog,
 } from '@hydrosense/shared';
@@ -31,7 +32,7 @@ export default function ActivityLogsPage() {
   const { userName, role } = useRole();
   const queryClient = useQueryClient();
   const tanks = useTanks();
-  const logs = useQuery({ queryKey: ['activity-logs'], queryFn: () => api.listActivityLogs() });
+  const logs = useQuery({ queryKey: ['activity-logs', tankId], queryFn: () => api.listActivityLogs(tankId), enabled: Boolean(tankId) });
   const canExport = role === 'manager' || role === 'admin';
   const [modalKind, setModalKind] = useState<FormKind | null>(null);
   const [scope, setScope] = useState(tankId);
@@ -75,6 +76,7 @@ export default function ActivityLogsPage() {
   }, [modalKind]);
 
   const filteredLogs = (logs.data ?? [])
+    .filter((log) => log.tankId === tankId)
     .filter((log) => activityInHatchery(log, tanks.data ?? [], hatchery))
     .filter((log) => kindFilter === 'all' || log.kind === kindFilter)
     .filter((log) => {
@@ -82,7 +84,7 @@ export default function ActivityLogsPage() {
       return (!dateFrom || date >= dateFrom) && (!dateTo || date <= dateTo);
     })
     .sort((left, right) => String(right.occurredAt ?? '').localeCompare(String(left.occurredAt ?? '')));
-  const tankNames = new Map((tanks.data ?? []).map((tank) => [tank.id, tank.name]));
+  const tankNames = new Map((tanks.data ?? []).map((tank) => [tank.id, formatTankName(tank.name)]));
 
   function openLog(kind: FormKind) {
     setModalKind(kind);
@@ -190,7 +192,7 @@ export default function ActivityLogsPage() {
               <label className="field">{modalKind === 'OPERATION' ? 'Tank or scope' : 'Event scope'}
                 <Select value={scope} onChange={(event) => setScope(event.target.value)}>
                   <option value="hatchery">Entire hatchery</option>
-                  {scopedTanks.map((tank) => <option value={tank.id} key={tank.id}>{tank.name}</option>)}
+                  {scopedTanks.map((tank) => <option value={tank.id} key={tank.id}>{formatTankName(tank.name)}</option>)}
                 </Select>
               </label>
               <label className="field">{modalKind === 'OPERATION' ? 'Operation type' : 'Event type'}

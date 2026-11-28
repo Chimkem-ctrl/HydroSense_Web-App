@@ -72,7 +72,7 @@ vi.mock('./state', () => ({
   useSession: () => ({ user: { id: 'user', name: 'Test User', role: state.role } }),
   useTankSelection: () => ({ tanks: [...(state.selectedTank ? [state.selectedTank] : []), ...state.additionalTanks], tankId: state.selectedTank?.id, allTanks: state.allTanks, hatchery: state.hatchery, setTankId: state.setTankId, isLoading: false, error: null }),
 }));
-vi.mock('./theme', () => ({ uiScale: { radius: { pill: 999 }, spacing: [0, 4, 8, 12, 16], type: { body: 14 } }, useTheme: () => ({ colors: {} }) }));
+vi.mock('./theme', () => ({ uiScale: { radius: { pill: 999 }, spacing: [0, 4, 8, 12, 16], type: { body: 14 } }, useTheme: () => ({ mode: 'light', colors: {} }) }));
 vi.mock('./components/ui', () => ({
   Button: 'Button', CalendarFilterField: 'CalendarFilterField', Card: 'Card', Chip: 'Chip', DataRow: 'DataRow', Page: 'Page', RecordRow: 'RecordRow', RecordMetrics: 'RecordMetrics', StateMessage: 'StateMessage', Title: 'Title',
   GlassDialog: 'GlassDialog', RedesignedContext: {},
@@ -141,17 +141,46 @@ describe('monitoring and report views', () => {
   const renderHome = () => HomeScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Home'>);
   const textValues = (nodes: ReactElement<Record<string, unknown>>[]) => nodes.filter((node) => node.type === 'Text').map((node) => node.props.children);
 
+  it.each([
+    ['operator', false],
+    ['manager', true],
+    ['admin', true],
+  ] as const)('restricts ESP32 setup and offline guidance for %s', (role, allowed) => {
+    state.role = role;
+    state.queryData['device-statuses'] = [{ ...device, online: false }];
+    expect(elements(renderTanks()).some((node) => node.type === 'Card' && node.props.title === 'ESP32 Setup')).toBe(allowed);
+    state.index = 0;
+    const status = elements(StatusScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Status'>));
+    expect(status.some((node) => node.props.accessibilityRole === 'link')).toBe(allowed);
+  });
+
   it('offers ESP32 setup without a reading and opens the device page', async () => {
     state.queryData['latest-reading'] = null;
     state.openURL.mockResolvedValue(undefined);
     const nodes = elements(renderHome());
     const cards = nodes.filter((node) => node.type === 'Card');
-    expect(cards.map((node) => node.props.title)).toEqual(['Device Connection', 'Recent Alerts', 'ESP32 Setup']);
-    const card = cards.find((node) => node.props.title === 'ESP32 Setup')!;
+    expect(cards.map((node) => node.props.title)).toEqual(['Device Connection', 'Recent Alerts']);
+    state.values = [];
+    let card = elements(renderTanks()).find((node) => node.type === 'Card' && node.props.title === 'ESP32 Setup')!;
+    expect(elements(card).some((node) => node.type === 'Button' && node.props.label === 'Open ESP32 Setup Page')).toBe(false);
+    const toggle = card.props.action as ReactElement<{ onPress: () => void; accessibilityState: { expanded: boolean } }>;
+    expect(toggle.props.accessibilityState.expanded).toBe(false);
+    toggle.props.onPress();
+    card = elements(renderTanks()).find((node) => node.type === 'Card' && node.props.title === 'ESP32 Setup')!;
     expect(textValues(elements(card)).join(' ')).toContain('device-a');
-    const button = elements(card).find((node) => node.type === 'Button' && node.props.label === 'Open ESP32 setup page')!;
+    const button = elements(card).find((node) => node.type === 'Button' && node.props.label === 'Open ESP32 Setup Page')!;
     (button.props.onPress as () => void)();
     expect(state.openURL).toHaveBeenCalledWith('http://192.168.4.1');
+    state.openURL.mockRejectedValueOnce(new Error('unavailable'));
+    (button.props.onPress as () => void)();
+    await Promise.resolve();
+    expect(textValues(elements(renderTanks())).join(' ')).toContain('Could not open the setup page.');
+    state.selectedTank = { ...tank, id: 'tank-b', deviceId: 'device-b' };
+    card = elements(renderTanks()).find((node) => node.type === 'Card' && node.props.title === 'ESP32 Setup')!;
+    expect(textValues(elements(card)).join(' ')).toContain('device-b');
+    (card.props.action as ReactElement<{ onPress: () => void }>).props.onPress();
+    card = elements(renderTanks()).find((node) => node.type === 'Card' && node.props.title === 'ESP32 Setup')!;
+    expect(elements(card).some((node) => node.type === 'Button' && node.props.label === 'Open ESP32 Setup Page')).toBe(false);
   });
 
   it('distinguishes an unavailable SD card from an empty sync queue', () => {
@@ -204,11 +233,20 @@ describe('monitoring and report views', () => {
 
   it('lists tanks with no device status and totals only reported pending counts', () => {
     state.additionalTanks = [{ ...tank, id: 'tank-b', name: 'Tank Beta', deviceId: '' }];
-    const screen = elements(StatusScreen());
+    const screen = elements(StatusScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Status'>));
     const overview = screen.find((node) => node.type === 'Card' && node.props.title === 'Overview')!;
     expect(elements(overview).find((node) => node.type === 'DataRow' && node.props.label === 'Pending offline records')?.props.value).toBe('3');
     const missing = screen.find((node) => node.type === 'Card' && node.props.title === 'Tank Beta')!;
     expect(elements(missing).filter((node) => node.type === 'DataRow').map((node) => node.props.value)).toEqual(['No device assigned', 'Never reported', 'Unavailable', 'Unavailable']);
+    expect(elements(screen.find((node) => node.type === 'Card' && node.props.title === 'Tank Alpha')!).some((node) => node.props.accessibilityRole === 'link')).toBe(false);
+    const link = elements(missing).find((node) => node.props.accessibilityRole === 'link')!;
+    (link.props.onPress as () => void)();
+    expect(state.setTankId).toHaveBeenCalledWith('tank-b');
+    expect(navigate).toHaveBeenCalledWith('Tanks');
+    state.index = 0;
+    state.queryData['device-statuses'] = [{ ...device, online: false }];
+    const offline = elements(StatusScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Status'>)).find((node) => node.type === 'Card' && node.props.title === 'Tank Alpha')!;
+    expect(elements(offline).some((node) => node.props.accessibilityRole === 'link')).toBe(true);
   });
 
   it('shows tank names, timeline response timestamps and notes in alert details', () => {
@@ -269,7 +307,9 @@ describe('trends and history readings', () => {
   });
 
   it('shares the selected readings as CSV and warns instead of exporting incomplete data', async () => {
-    const filters = elements(TrendsScreen()).find((item) => item.type === 'TrendFilters')!;
+    const trendScreen = elements(TrendsScreen());
+    expect(trendScreen.find((item) => item.type === 'Title' && item.props.children === 'Trends')?.props.detail).toBe('Showing data for site · Tank A.');
+    const filters = trendScreen.find((item) => item.type === 'TrendFilters')!;
     const action = filters.props.action as ReactElement<{ onPress: () => Promise<void>; disabled: boolean; accessibilityLabel: string }>;
     expect(action.props.accessibilityLabel).toBe('Export CSV');
     expect(action.props.disabled).toBe(false);
@@ -341,7 +381,7 @@ describe('mobile navigation', () => {
     expect(screen.some((item) => item.type === 'Card' && item.props.title === 'Account Requests')).toBe(false);
   });
 
-  it('shows tank names instead of database IDs on alert cards and critical banners', () => {
+  it('shows tank names instead of database IDs on alert cards and critical notifications', () => {
     const firstTank = { ...state.selectedTank!, name: 'Tank 01' };
     const secondTank = { ...firstTank, id: 'tank-b', name: 'Tank 02' };
     state.selectedTank = firstTank;
@@ -364,8 +404,11 @@ describe('mobile navigation', () => {
     expect(alertText).not.toContain('tank-b');
 
     state.index = 0;
-    const criticalBanner = elements(CriticalAlertModal());
-    const criticalText = criticalBanner.filter((node) => node.type === 'Text').flatMap((node) =>
+    const criticalNotification = elements(CriticalAlertModal({
+      alerts: [{ id: 'alert-one', tankId: firstTank.id, parameter: 'temperature', value: 32, threshold: '30', severity: 'critical', status: 'open', createdAt: '2024-01-02T00:00:00Z' }],
+      isPending: false, error: null, onAcknowledge: vi.fn(), onDismissError: vi.fn(),
+    }));
+    const criticalText = criticalNotification.filter((node) => node.type === 'Text').flatMap((node) =>
       Array.isArray(node.props.children)
         ? node.props.children.filter((child): child is string => typeof child === 'string')
         : typeof node.props.children === 'string' ? [node.props.children] : [],
