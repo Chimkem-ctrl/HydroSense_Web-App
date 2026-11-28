@@ -2,6 +2,7 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import { getAddressByBarangayCode } from "npm:@aivangogh/ph-address@2026.2.4";
 import { timingSafeEqual } from "node:crypto";
 import { reportedDeviceFields } from "./reportedFields.mjs";
+import { dispatchPushAlerts } from "./pushDispatcher.mjs";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -124,6 +125,19 @@ Deno.serve(async (request) => {
     publicPath = publicPath.replace(/^\/api/, "");
     const [action] = publicPath.split("?");
 
+    if (action === "/v1/internal/push/dispatch" && request.method === "POST") {
+      const expected = Deno.env.get("PUSH_DISPATCH_KEY");
+      const supplied = request.headers.get("x-push-dispatch-key");
+      if (!expected || !supplied || !await secureEqual(supplied, expected)) {
+        console.error("Push dispatcher authorization failed", {
+          configured: Boolean(expected), headerPresent: Boolean(supplied),
+          configuredLength: expected?.length ?? 0, headerLength: supplied?.length ?? 0,
+        });
+        return json({ error: "Invalid push dispatcher key." }, 401);
+      }
+      return json(await dispatchPushAlerts(admin));
+    }
+
     if (action === "/v1/auth/signup" && request.method === "POST") {
       const body = await readJson(request);
       const required = ["firstName", "lastName", "employeeId", "phone", "email", "emergencyContactName", "emergencyContactPhone"];
@@ -207,8 +221,7 @@ Deno.serve(async (request) => {
       });
     }
 
-    if ((action === "/v1/ingest/readings" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds" || action === "/v1/hardware/sms/claim" ||
-         action === "/v1/hardware/sms/complete") && request.method === "POST") {
+    if ((action === "/v1/ingest/readings" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds") && request.method === "POST") {
       const hardwareKey = Deno.env.get("HARDWARE_INGEST_API_KEY");
       const suppliedKey = request.headers.get("x-hardware-api-key");
       if (!hardwareKey || !suppliedKey || !await secureEqual(suppliedKey, hardwareKey)) {
@@ -253,23 +266,6 @@ Deno.serve(async (request) => {
           if (error) return serverError(error);
           return json({ thresholds: data });
         }
-        if (action === "/v1/hardware/sms/claim") {
-          const { data, error } = await admin.rpc("claim_alert_sms", { p_tank_id: tank.id });
-          if (error) return serverError(error);
-          const item = data?.[0];
-          return json({ message: item ? { id: item.id, phone: item.phone, text: item.message } : null });
-        }
-        if (typeof reading.id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(reading.id) ||
-            !["sent", "failed"].includes(reading.status)) {
-          return json({ error: "A valid message id and status are required." }, 400);
-        }
-        const { data, error } = await admin.from("sms_alert_queue")
-          .update({ status: reading.status, completed_at: new Date().toISOString() })
-          .eq("id", reading.id).eq("tank_id", tank.id).eq("status", "claimed")
-          .select("id").maybeSingle();
-        if (error) return serverError(error);
-        if (!data) return json({ error: "Claimed SMS not found for this device." }, 404);
-        return json({ updated: true });
       }
       const numericValue = (value: unknown) =>
         typeof value === "number" || (typeof value === "string" && value.trim() !== "") ? Number(value) : NaN;
@@ -1038,6 +1034,26 @@ Deno.serve(async (request) => {
     if (profileError) return json({ error: profileError.message }, 500);
     return json({ avatarUrl: await profileAvatarUrl(avatarPath) }, 201);
   }
+
+    if (action === "/v1/profile/push-device" && ["PUT", "DELETE"].includes(request.method)) {
+      const body = await readJson(request);
+      const validToken = (token: unknown) => typeof token === "string" && token.length <= 256 &&
+        /^(ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]+\]$/.test(token);
+      if (!validToken(body.token) || (body.previousToken != null && !validToken(body.previousToken))) {
+        return json({ error: "A valid push token is required." }, 400);
+      }
+      if (request.method === "DELETE") {
+        const { error } = await admin.from("push_devices").update({ active: false })
+          .eq("user_id", profile.id).eq("token", body.token);
+        if (error) return serverError(error);
+        return json({ success: true });
+      }
+      const { error } = await admin.rpc("register_push_device", {
+        p_user_id: profile.id, p_token: body.token, p_previous_token: body.previousToken ?? null,
+      });
+      if (error) return serverError(error);
+      return json({ success: true });
+    }
 
     if (action === "/v1/profile" && request.method === "GET") {
       return json({

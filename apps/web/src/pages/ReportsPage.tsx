@@ -1,7 +1,7 @@
 import { ChevronDown, FileDown, Printer } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { activityHatcheryName, activityInHatchery, buildReport, can, formatManilaDateTime, formatTankName, generateReportId, formatMeasuredParameterLabel, getManilaDateString, loadAllReadings, tankInHatchery, toCsv } from '@hydrosense/shared';
+import { activityHatcheryName, activityInHatchery, buildReport, can, formatManilaDateTime, generateReportId, formatMeasuredParameterLabel, getManilaDateString, loadAllReadings, tankInHatchery, toCsv } from '@hydrosense/shared';
 import type { ReportData, ReportModel, ReportSection } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { tierConfig } from '../app/config';
@@ -250,7 +250,7 @@ export default function ReportsPage() {
     const tank = (id: string) => tankLabel(model.tanks.find((item) => item.id === id)?.name);
     if (type === 'readings') return model.rawReadings.map((row) => [site(row.tankId), row.timestamp, tank(row.tankId), row.temperature, row.doMgL, row.ph]);
     if (type === 'alerts') return model.alerts.map((row) => [site(row.tankId), row.createdAt, tank(row.tankId), formatMeasuredParameterLabel(row.parameter), row.value, row.threshold, row.severity, row.status, row.acknowledgedBy ?? '', row.note ?? '']);
-    if (type === 'activity') return model.activityLogs.map((row) => [activityHatcheryName(row, model.tanks), row.occurredAt, row.kind, row.type, row.tankId === 'hatchery' ? 'Hatchery-wide' : tank(row.tankId), row.notes, row.operator]);
+    if (type === 'activity') return model.activityLogs.map((row) => [activityHatcheryName(row, model.tanks), row.occurredAt, row.kind, row.type, row.tankId, row.notes, row.operator]);
     if (type === 'calibration') return model.calibrationLogs.map((row) => [site(row.tankId), row.date, tank(row.tankId), formatMeasuredParameterLabel(row.parameter), row.standard, row.before, row.after, row.user, row.nextDue]);
     return model.validationRows.map((row) => [row.tankId ? site(row.tankId) : '', formatMeasuredParameterLabel(row.parameter), row.hydrosenseMean, row.reference, row.error, row.pctError, row.tolerance, row.pass ? 'pass' : 'fail']);
   }, [model, type]);
@@ -352,7 +352,7 @@ export default function ReportsPage() {
               <dl className="dash-report-meta">
                 <div><dt>Report ID</dt><dd className="dash-report-id" title={model.id}>{model.id}</dd></div>
                 <div><dt>Hatchery</dt><dd>{[...new Set(model.tanks.map((tank) => tank.site))].join(', ')}</dd></div>
-                <div><dt>Tanks / period</dt><dd>{model.tanks.map((tank) => formatTankName(tank.name)).join(', ')} · {from} to {to} PHT</dd></div>
+                <div><dt>Tanks / period</dt><dd>{model.tanks.map((tank) => tank.name).join(', ')} · {from} to {to} PHT</dd></div>
                 <div><dt>Prepared by</dt><dd>{model.generatedBy.name} ({model.generatedBy.role})</dd></div>
                 <div><dt>Generated</dt><dd>{formatManilaDateTime(model.generatedAt)} PHT</dd></div>
               </dl>
@@ -408,7 +408,7 @@ export default function ReportsPage() {
                     <table className="dash-report-raw-table">
                       <thead><tr><th scope="col">Time</th><th scope="col">Tank</th><th className="table-numeric" scope="col">Temp (°C)</th><th className="table-numeric" scope="col">DO (mg/L)</th><th className="table-numeric" scope="col">pH</th></tr></thead>
                       <tbody>
-                        {rawReadingsPreview.map((row) => <tr key={row.id}><td>{formatManilaDateTime(row.timestamp, { year: '2-digit', month: 'numeric', day: 'numeric' })}</td><td>{formatTankName(model.tanks.find((tank) => tank.id === row.tankId)?.name ?? row.tankId)}</td><td className="table-numeric">{Number.isFinite(row.temperature) ? row.temperature.toFixed(2) : '—'}</td><td className="table-numeric">{Number.isFinite(row.doMgL) ? row.doMgL.toFixed(2) : '—'}</td><td className="table-numeric">{Number.isFinite(row.ph) ? row.ph.toFixed(2) : '—'}</td></tr>)}
+                        {rawReadingsPreview.map((row) => <tr key={row.id}><td>{formatManilaDateTime(row.timestamp, { year: '2-digit', month: 'numeric', day: 'numeric' })}</td><td>{model.tanks.find((tank) => tank.id === row.tankId)?.name ?? row.tankId}</td><td className="table-numeric">{Number.isFinite(row.temperature) ? row.temperature.toFixed(2) : '—'}</td><td className="table-numeric">{Number.isFinite(row.doMgL) ? row.doMgL.toFixed(2) : '—'}</td><td className="table-numeric">{Number.isFinite(row.ph) ? row.ph.toFixed(2) : '—'}</td></tr>)}
                       </tbody>
                     </table>
                   </div>
@@ -443,7 +443,7 @@ export default function ReportsPage() {
                   {(dataQuery.data?.tanks ?? []).filter((tank) => tankInHatchery(tank, hatchery)).map((tank) => (
                     <label className="dash-report-option" key={tank.id}>
                       <input type="checkbox" checked={Boolean(model?.tanks.some((item) => item.id === tank.id))} disabled={model?.tanks.length === 1 && model.tanks[0].id === tank.id} onChange={(event) => setSelectedTankIds(event.target.checked ? [...(model?.tanks.map((item) => item.id) ?? []), tank.id] : (model?.tanks.map((item) => item.id) ?? []).filter((id) => id !== tank.id))} />
-                      <span>{formatTankName(tank.name)}</span>
+                      <span>{tank.name}</span>
                     </label>
                   ))}
                 </div>

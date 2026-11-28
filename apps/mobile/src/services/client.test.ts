@@ -12,6 +12,18 @@ afterEach(() => {
 });
 
 describe('mobile pending account review', () => {
+  it('registers a push device with the current session', async () => {
+    vi.stubEnv('EXPO_PUBLIC_API_URL', 'https://example.test/api');
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ success: true })));
+    vi.stubGlobal('fetch', fetchMock);
+    const { registerPushDevice, setMobileAccessToken } = await import('./client');
+    setMobileAccessToken('token');
+    await registerPushDevice('ExponentPushToken[test-device]');
+    expect(fetchMock).toHaveBeenLastCalledWith('https://example.test/api/v1/profile/push-device', expect.objectContaining({
+      method: 'PUT', body: JSON.stringify({ token: 'ExponentPushToken[test-device]' }), headers: expect.objectContaining({ Authorization: 'Bearer token' }),
+    }));
+  });
+
   it('changes the signed-in user password through configured Supabase Auth', async () => {
     vi.stubEnv('EXPO_PUBLIC_API_URL', 'https://example.test/functions/v1/api');
     vi.stubEnv('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'public-key');

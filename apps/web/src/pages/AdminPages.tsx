@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, FileDown, MessageCircle, MessageCircleOff, Search, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, FileDown, Search, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatManilaDateTime, getManilaDateString, hatcheryId, toCsv } from '@hydrosense/shared';
 import type { DashboardUser, Role } from '@hydrosense/shared';
@@ -206,7 +206,7 @@ export function AdminUsersPage() {
         </div>
         {!tierConfig.teamAccounts ? null : users.isLoading ? <LoadingState /> : users.isError ? <ErrorState error={users.error} onRetry={() => void users.refetch()} /> : !visibleAdminUsers.length ? <EmptyState>No administrator accounts are registered.</EmptyState> :
           <div className="table-wrap" role="region" aria-label="Admin accounts table" tabIndex={0}><table className="admin-users-table admin-accounts-table"><thead><tr><th scope="col">Name</th><th scope="col">ID</th><th scope="col">Email</th><th scope="col">Phone number</th><th scope="col">Role</th><th scope="col">Hatchery / site</th><th scope="col">Last active</th>{DATA_MODE === 'api' && <th scope="col">Chat</th>}</tr></thead><tbody>
-            {visibleAdminUsers.map((user) => <tr key={user.id}><td><UserIdentity user={user} /></td><td>{user.employeeId || '—'}</td><td>{user.email}</td><td><PhoneCell phone={user.phone} /></td><td>{ROLE_LABELS[user.role]}</td><td>{hatcheryLabel(user.site)}</td><td>{formatManilaDateTime(user.lastActive)} PHT</td>{DATA_MODE === 'api' && <td>{typeof user.chatEnabled === 'boolean' ? <button type="button" className="icon-button" aria-label={user.chatEnabled ? 'Disable chat' : 'Enable chat'} title={user.chatEnabled ? 'Disable chat' : 'Enable chat'} disabled={updateChat.isPending} onClick={() => updateChat.mutate({ userId: user.id, enabled: !user.chatEnabled })}>{user.chatEnabled ? <MessageCircleOff size={18} aria-hidden="true" /> : <MessageCircle size={18} aria-hidden="true" />}</button> : 'Unavailable'}</td>}</tr>)}
+            {visibleAdminUsers.map((user) => <tr key={user.id}><td><UserIdentity user={user} /></td><td>{user.employeeId || '—'}</td><td>{user.email}</td><td><PhoneCell phone={user.phone} /></td><td>{ROLE_LABELS[user.role]}</td><td>{hatcheryLabel(user.site)}</td><td>{formatManilaDateTime(user.lastActive)} PHT</td>{DATA_MODE === 'api' && <td>{typeof user.chatEnabled === 'boolean' ? <button type="button" className="button" disabled={updateChat.isPending} onClick={() => updateChat.mutate({ userId: user.id, enabled: !user.chatEnabled })}>{user.chatEnabled ? 'Disable chat' : 'Enable chat'}</button> : 'Unavailable'}</td>}</tr>)}
           </tbody></table></div>}
       </section>}
       <section className="card admin-users-panel" aria-labelledby="team-accounts-title">
@@ -224,9 +224,9 @@ export function AdminUsersPage() {
           {selectedHatchery === 'all' && <h3>{name}</h3>}
           <div className="table-wrap" tabIndex={0} role="region" aria-label={`${name} accounts`}><table className="admin-users-table"><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Phone</th><th scope="col">Employee ID</th><th scope="col">Role</th><th scope="col">Last active</th>{!isManager && <th scope="col">Actions</th>}</tr></thead><tbody>
             {!members.length && <tr><td className="admin-users-search-empty" colSpan={isManager ? 6 : 7} role="status">No accounts match your search.</td></tr>}
-            {members.map((user) => <tr key={user.id}><td><UserIdentity user={user} /></td><td>{user.email}</td><td><PhoneCell phone={user.phone} /></td><td>{user.employeeId || '—'}</td><td><span>{ROLE_LABELS[user.role]}</span></td><td>{formatManilaDateTime(user.lastActive)} PHT</td>{!isManager && <td><div className="admin-request-action-buttons">
-              {DATA_MODE === 'api' && (typeof user.chatEnabled === 'boolean' ? <button type="button" className="icon-button" aria-label={user.chatEnabled ? 'Disable chat' : 'Enable chat'} title={user.chatEnabled ? 'Disable chat' : 'Enable chat'} disabled={updateChat.isPending} onClick={() => updateChat.mutate({ userId: user.id, enabled: !user.chatEnabled })}>{user.chatEnabled ? <MessageCircleOff size={18} aria-hidden="true" /> : <MessageCircle size={18} aria-hidden="true" />}</button> : <span>Chat setting unavailable</span>)}
-              <button type="button" className="icon-button button-danger" aria-label="Remove account" title="Remove account" disabled={removeAccount.isPending} onClick={() => setConfirmation({ action: 'remove', userId: user.id, name: user.name })}><Trash2 size={18} aria-hidden="true" /></button></div></td>}</tr>)}
+            {members.map((user) => <tr key={user.id}><td><UserIdentity user={user} /></td><td>{user.email}</td><td><PhoneCell phone={user.phone} /></td><td>{user.employeeId || '—'}</td><td><span>{ROLE_LABELS[user.role]}</span></td><td>{formatManilaDateTime(user.lastActive)} PHT</td>{!isManager && <td>
+              {DATA_MODE === 'api' && (typeof user.chatEnabled === 'boolean' ? <button type="button" className="button" disabled={updateChat.isPending} onClick={() => updateChat.mutate({ userId: user.id, enabled: !user.chatEnabled })}>{user.chatEnabled ? 'Disable chat' : 'Enable chat'}</button> : <span>Chat setting unavailable</span>)}
+              <button type="button" className="button button-danger" disabled={removeAccount.isPending} onClick={() => setConfirmation({ action: 'remove', userId: user.id, name: user.name })}>Remove account</button></td>}</tr>)}
           </tbody></table></div></section>; })}</div></>
         )}
           {removeAccount.isError && <ErrorState error={removeAccount.error} />}

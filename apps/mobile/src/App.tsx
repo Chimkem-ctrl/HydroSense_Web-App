@@ -39,10 +39,12 @@ import { ThemeProvider, uiScale, useTheme } from './theme';
 import { HeaderToolbar } from './components/HeaderToolbar';
 import { AppProviders } from './components/AppProviders';
 import { AuditLogsScreen, ProfileScreen, UsersScreen } from './managementScreens';
+import { CriticalAlertModal } from './components/CriticalAlertModal';
 import { BlurTargetContext, TabBarVisibleContext } from './components/ui';
 import { SplashGate } from './splashScreen';
 import { ChatScreen } from './ChatScreen';
 import { api, liveClient } from './services/client';
+import { registerAndroidPush } from './services/pushNotifications';
 import { queryClient, queryPersister } from './services/queryClient';
 import { canAccess } from './access';
 import type { ThemeMode } from './themePreference';
@@ -70,7 +72,7 @@ if (Platform.OS !== 'web') {
 if (Platform.OS !== 'web') Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowAlert: true,
-    shouldPlaySound: false,
+    shouldPlaySound: true,
     shouldSetBadge: false,
     shouldShowBanner: true,
     shouldShowList: true,
@@ -179,13 +181,15 @@ function LiveSync() {
   return null;
 }
 
-function NotificationNavigation() {
+function NotificationNavigation({ navigationReady }: { navigationReady: boolean }) {
+  const { user } = useSession();
+  const [pendingAlertId, setPendingAlertId] = useState<string>();
   useEffect(() => {
     if (Platform.OS === 'web') return undefined;
     const openAlert = (response: Notifications.NotificationResponse | null) => {
       const alertId = response?.notification.request.content.data?.alertId;
       if (typeof alertId !== 'string') return;
-      if (navigationRef.isReady()) navigationRef.navigate('AlertDetail', { alertId });
+      setPendingAlertId(alertId);
     };
     void Notifications.getLastNotificationResponseAsync().then(openAlert).catch((error: unknown) => {
       console.error('Could not read the initial notification response.', error);
@@ -193,6 +197,14 @@ function NotificationNavigation() {
     const subscription = Notifications.addNotificationResponseReceivedListener(openAlert);
     return () => subscription.remove();
   }, []);
+  useEffect(() => {
+    if (!pendingAlertId || !user || !navigationReady || !navigationRef.isReady()) return;
+    navigationRef.navigate('AlertDetail', { alertId: pendingAlertId });
+    setPendingAlertId(undefined);
+    void Notifications.clearLastNotificationResponseAsync().catch((error: unknown) => {
+      console.error('Could not clear the notification response.', error);
+    });
+  }, [pendingAlertId, user, navigationReady]);
   return null;
 }
 
@@ -201,13 +213,19 @@ function AppNavigation() {
   const { user, ready, signOut } = useSession();
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const [online, setOnline] = useState(true);
+  const [navigationReady, setNavigationReady] = useState(false);
+  const [pushError, setPushError] = useState('');
+  const [pushAttempt, setPushAttempt] = useState(0);
   useEffect(() => NetInfo.addEventListener((state) => setOnline(Boolean(state.isConnected))), []);
   useEffect(() => {
-    if (!user || Platform.OS === 'web') return;
-    void Notifications.requestPermissionsAsync().catch((error: unknown) => {
-      console.error('Could not request notification permission.', error);
+    if (!user || Platform.OS !== 'android') { setPushError(''); return; }
+    let active = true;
+    setPushError('');
+    void registerAndroidPush(() => active).catch((error: unknown) => {
+      if (active) setPushError(error instanceof Error ? error.message : 'Could not register this device for notifications.');
     });
-  }, [user]);
+    return () => { active = false; };
+  }, [user?.id, pushAttempt]);
   async function handleGetStarted() {
     if (!user) return;
     try {
@@ -221,10 +239,10 @@ function AppNavigation() {
       {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.15 }] }]} accessible={false} />}
     </BlurTargetView>
     <BlurTargetContext.Provider value={blurTarget}>
-    <NavigationContainer ref={navigationRef} linking={linking} theme={{ ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme), colors: { ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme).colors, primary: colors.teal, background: user ? 'transparent' : colors.canvas, card: colors.surface, text: colors.ink, border: colors.border } }}>
+    <NavigationContainer ref={navigationRef} onReady={() => setNavigationReady(true)} linking={linking} theme={{ ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme), colors: { ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme).colors, primary: colors.teal, background: user ? 'transparent' : colors.canvas, card: colors.surface, text: colors.ink, border: colors.border } }}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <LiveSync />
-      <NotificationNavigation />
+      <NotificationNavigation navigationReady={navigationReady} />
       <Stack.Navigator screenOptions={{ contentStyle: { backgroundColor: user ? 'transparent' : colors.canvas }, headerStyle: { backgroundColor: user ? 'transparent' : colors.canvas }, headerTintColor: colors.ink, headerShadowVisible: false, headerTitleStyle: { fontWeight: '700' } }}>
         {!user ? <>
           <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
@@ -240,6 +258,11 @@ function AppNavigation() {
       </Stack.Navigator>
     </NavigationContainer>
     <ConnectionNotice online={online} />
+    {user && pushError ? <View accessibilityRole="alert" style={{ padding: 10, backgroundColor: colors.surface }}>
+      <Text style={{ color: colors.critical }}>{pushError}</Text>
+      <Pressable accessibilityRole="button" onPress={() => setPushAttempt((value) => value + 1)}><Text style={{ color: colors.teal }}>Retry notifications</Text></Pressable>
+    </View> : null}
+    {user && <CriticalAlertModal />}
     </BlurTargetContext.Provider>
   </View></SplashGate>;
 }

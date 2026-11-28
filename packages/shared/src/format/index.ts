@@ -1,8 +1,3 @@
-export function formatTankName(name: string): string {
-  const match = /^tank\s*0*(\d+)$/i.exec(name);
-  return match ? `Tank ${match[1].padStart(2, '0')}` : name;
-}
-
 export function formatManilaDateTime(value: string | Date, options?: Intl.DateTimeFormatOptions): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return 'Invalid date';

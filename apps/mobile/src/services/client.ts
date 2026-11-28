@@ -85,6 +85,24 @@ export async function authenticatedRequest(path: string, init?: RequestInit): Pr
   return result;
 }
 
+export async function registerPushDevice(token: string, previousToken?: string): Promise<void> {
+  const result = await authenticatedRequest('/v1/profile/push-device', {
+    method: 'PUT', body: JSON.stringify({ token, previousToken }),
+  });
+  if (typeof result !== 'object' || result === null || !('success' in result) || result.success !== true) {
+    throw new Error('The server returned an invalid push registration response.');
+  }
+}
+
+export async function unregisterPushDevice(token: string): Promise<void> {
+  const result = await authenticatedRequest('/v1/profile/push-device', {
+    method: 'DELETE', body: JSON.stringify({ token }),
+  });
+  if (typeof result !== 'object' || result === null || !('success' in result) || result.success !== true) {
+    throw new Error('The server returned an invalid push unregistration response.');
+  }
+}
+
 export async function getAccountProfile(userId: string): Promise<AccountProfile> {
   if (!userId.trim()) throw new Error('Sign in to load your profile.');
   let result: unknown;

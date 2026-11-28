@@ -27,7 +27,7 @@ import {
 } from 'lucide-react';
 import { getCurrentUser, signOut, SUBSCRIBED_HATCHERIES } from '../services/authService';
 import { readTankRegistry, tanks } from '../data/mockDashboardData';
-import { ACTIVITY_EVENT_TYPES, ACTIVITY_OPERATION_TYPES, formatTankName, toCsv } from '@hydrosense/shared';
+import { ACTIVITY_EVENT_TYPES, ACTIVITY_OPERATION_TYPES, toCsv } from '@hydrosense/shared';
 import {
   getThreeHourReadings,
   operatorAlerts,
@@ -511,7 +511,7 @@ export default function OperatorDashboardPage() {
         formatManilaTimestamp(new Date(log.occurredAt)),
         log.tankId === 'hatchery'
           ? 'Hatchery-wide'
-          : formatTankName(tanks.find((tank) => tank.id === log.tankId)?.name ?? log.tankId),
+          : tanks.find((tank) => tank.id === log.tankId)?.name ?? log.tankId,
         log.kind,
         log.type,
         log.operator,
@@ -580,7 +580,7 @@ export default function OperatorDashboardPage() {
             <label className="operator-tank-switcher">
               <Waves size={14} />
               <select aria-label="Select available tank" value={tankId} onChange={(event) => setTankId(event.target.value)}>
-                {availableTanks.map((tank) => <option key={tank.id} value={tank.id}>{formatTankName(tank.name)}</option>)}
+                {availableTanks.map((tank) => <option key={tank.id} value={tank.id}>{tank.name}</option>)}
               </select>
             </label>
             <span className="operator-clock"><Clock3 size={14} />{time.date} · {time.time} PHT</span>
@@ -594,7 +594,7 @@ export default function OperatorDashboardPage() {
                   {activeAlerts.map((alert) => (
                     <button key={alert.id} type="button" onClick={() => { navigateTo('operator-alerts'); setNotificationOpen(false); }}>
                       <span className={`operator-notification-dot${alert.severity === 'CRITICAL' ? ' is-critical' : ''}`} />
-                      <span><b>{alert.title}</b><small>{formatTankName(selectedTank.name)} · {alert.status}</small></span>
+                      <span><b>{alert.title}</b><small>{selectedTank.name} · {alert.status}</small></span>
                     </button>
                   ))}
                   {!activeAlerts.length && <p className="operator-no-notifications">No active alerts for this tank.</p>}
@@ -613,7 +613,7 @@ export default function OperatorDashboardPage() {
             <div>
               <p className="operator-kicker">HATCHERY OPERATIONS · {time.date.toUpperCase()}</p>
               <h1>Good {Number(new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: 'numeric', hour12: false }).format(time.now)) < 12 ? 'morning' : 'afternoon'}, {activeOperatorName.split(' ')[0]}.</h1>
-              <p>Monitor {formatTankName(selectedTank.name)} and leave a clear record for the next shift.</p>
+              <p>Monitor {selectedTank.name} and leave a clear record for the next shift.</p>
             </div>
           </section>}
 
@@ -621,7 +621,7 @@ export default function OperatorDashboardPage() {
             <article className={`operator-card operator-status-card operator-status-card--${overallStatus.toLowerCase()}`}>
               <div className="operator-status-heading">
                 <div>
-                  <span className="operator-overline">{formatTankName(selectedTank.name)} · SYSTEM STATUS</span>
+                  <span className="operator-overline">{selectedTank.name} · SYSTEM STATUS</span>
                   <h2>{overallStatus === 'CRITICAL' ? 'Action required' : overallStatus === 'WARNING' ? 'Attention recommended' : 'Conditions look stable'}</h2>
                   <p>{selectedTank.type} · {sensorStatus === 'ONLINE' ? 'Monitoring active' : 'Hardware not connected'}</p>
                 </div>
@@ -648,7 +648,7 @@ export default function OperatorDashboardPage() {
           </section>}
 
           {currentPage === 'readings' && <section className="operator-section" id="operator-readings">
-            <OperatorSectionHeading title="Current Water Quality" detail={`${formatTankName(selectedTank.name)} · Current sensor readings`} action={<span className="operator-last-sync"><span className="operator-online-dot" /> Last sync {formatManilaTimestamp(lastRefresh)} PHT</span>} />
+            <OperatorSectionHeading title="Current Water Quality" detail={`${selectedTank.name} · Current sensor readings`} action={<span className="operator-last-sync"><span className="operator-online-dot" /> Last sync {formatManilaTimestamp(lastRefresh)} PHT</span>} />
             <div className="operator-reading-grid">
               <article className={`operator-card operator-reading-card${latestReading.dissolvedOxygen < DO_DEMO_THRESHOLD ? ' has-critical-reading' : ''}`}>
                 <div className="operator-reading-card-top"><span className="operator-reading-icon operator-reading-icon--aqua"><Droplets size={18} /></span><OperatorBadge tone={latestReading.dissolvedOxygen < DO_DEMO_THRESHOLD ? 'critical' : 'safe'}>{latestReading.dissolvedOxygen < DO_DEMO_THRESHOLD ? 'LOW' : 'IN RANGE'}</OperatorBadge></div>
@@ -700,7 +700,7 @@ export default function OperatorDashboardPage() {
                       <div className="operator-alert-title-row"><h3>{alert.title}</h3><OperatorBadge tone={alert.severity === 'CRITICAL' ? 'critical' : 'warning'}>{alert.severity}</OperatorBadge></div>
                       <p>{alert.description}</p>
                       {alert.id === 'operator-do-critical' && alert.status !== 'RESOLVED' && <p className="operator-alert-reading-note">Latest sample: {latestReading.dissolvedOxygen.toFixed(1)} mg/L · illustrative demo minimum {DO_DEMO_THRESHOLD.toFixed(1)} mg/L. Verify with a reference instrument.</p>}
-                      <div className="operator-alert-meta"><span><Clock3 size={12} /> {alert.detectedAt}</span><span>{formatTankName(selectedTank.name)}</span><span>{alert.status === 'ACKNOWLEDGED' ? 'Seen by operator' : 'Not acknowledged'}</span></div>
+                      <div className="operator-alert-meta"><span><Clock3 size={12} /> {alert.detectedAt}</span><span>{selectedTank.name}</span><span>{alert.status === 'ACKNOWLEDGED' ? 'Seen by operator' : 'Not acknowledged'}</span></div>
                       <div className="operator-alert-actions">
                         {alert.status === 'ACTIVE' && <button type="button" className="operator-button operator-button--quiet" onClick={() => acknowledgeAlert(alert.id)}>Acknowledge</button>}
                         <button type="button" className="operator-button operator-button--primary" onClick={() => openResolution(alert)}>Log action &amp; resolve</button>
@@ -710,7 +710,7 @@ export default function OperatorDashboardPage() {
                 ))}
               </div>
             ) : (
-              <div className="operator-card operator-no-alerts"><span><Check size={17} /></span><b>No active alerts for {formatTankName(selectedTank.name)}</b><small>Resolved alerts are kept in the activity log for handover.</small></div>
+              <div className="operator-card operator-no-alerts"><span><Check size={17} /></span><b>No active alerts for {selectedTank.name}</b><small>Resolved alerts are kept in the activity log for handover.</small></div>
             )}
           </section>}
 
@@ -772,7 +772,7 @@ export default function OperatorDashboardPage() {
 
           {currentPage === 'sensors' && (
             <section className="operator-section" id="operator-sensors">
-              <OperatorSectionHeading title="Connected Sensors" detail={`${formatTankName(selectedTank.name)} · Hardware connectivity`} action={<OperatorBadge tone={sensorStatus === 'ONLINE' ? 'online' : 'muted'}>{sensorStatus === 'ONLINE' ? '3 ONLINE' : 'DISCONNECTED'}</OperatorBadge>} />
+              <OperatorSectionHeading title="Connected Sensors" detail={`${selectedTank.name} · Hardware connectivity`} action={<OperatorBadge tone={sensorStatus === 'ONLINE' ? 'online' : 'muted'}>{sensorStatus === 'ONLINE' ? '3 ONLINE' : 'DISCONNECTED'}</OperatorBadge>} />
               <article className="operator-card operator-sensor-list">
                 {[
                   { name: 'Dissolved Oxygen', id: `${selectedTank.hardwareId ?? 'HS-001'} · DO probe`, icon: Droplets },
@@ -818,7 +818,7 @@ export default function OperatorDashboardPage() {
             </div>
             <label>{activityKind === 'OPERATION' ? 'Tank' : 'Event scope'}<select value={entryTankId} onChange={(event) => setEntryTankId(event.target.value)}>
               {activityKind === 'ENVIRONMENT' && <option value="hatchery">Entire hatchery</option>}
-              {availableTanks.map((tank) => <option key={tank.id} value={tank.id}>{formatTankName(tank.name)} — {tank.type}</option>)}
+              {availableTanks.map((tank) => <option key={tank.id} value={tank.id}>{tank.name} — {tank.type}</option>)}
             </select></label>
             <label>{activityKind === 'OPERATION' ? 'Operation type' : 'Event type'}<select value={activityType} onChange={(event) => setActivityType(event.target.value)}>{renderActivityTypeOptions()}</select></label>
             {activityKind === 'OPERATION' && activityType === 'Water change / exchange' && (

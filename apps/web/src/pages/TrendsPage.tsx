@@ -1,9 +1,9 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, Dispatch, SetStateAction } from 'react';
+import type { Dispatch, SetStateAction } from 'react';
 import { CircleHelp, Download, FileDown, FileImage, FileSpreadsheet, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { Brush, CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { can, chartPalette, DEFAULT_THRESHOLDS, formatManilaDateTime, formatTankName, getManilaDateString, isValidMeasurement, toCsv } from '@hydrosense/shared';
-import type { MeasuredParameter, Reading } from '@hydrosense/shared';
+import { can, DEFAULT_THRESHOLDS, formatManilaDateTime, getManilaDateString, isValidMeasurement, toCsv } from '@hydrosense/shared';
+import type { MeasuredParameter, Reading, Tank } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { tierConfig } from '../app/config';
 import { api } from '../app/api';
@@ -11,13 +11,14 @@ import { useRole } from '../app/auth/RoleContext';
 import { useSelectedTank } from '../app/tank/TankContext';
 import { PageHeading } from '../components/common/PageHeading';
 import { EmptyState, ErrorState, LoadingState, StaleQueryState } from '../components/common/States';
-import { hatcheryLabel } from '../services/authService';
 import { calculateTrendStatistics, chartTimeDomain, comparisonStatistics, dailyTicks, gapRanges, nightRanges, parameterValue, prepareParameterRows, prepareTrendRows, rearingDay, sampleParameterReadings, threeHourTicks, trendYAxisDomain } from '@hydrosense/shared';
 import type { TrendParameter } from '@hydrosense/shared';
 
 type Range = '24h' | '7d' | 'cycle' | 'custom';
 
-type ChartParameter = TrendParameter;
+interface ChartParameter extends TrendParameter {
+  color: string;
+}
 
 interface ChartZoomSelection {
   startIndex: number;
@@ -30,22 +31,10 @@ interface ChartZoomState {
 }
 
 const defaultParameters: ChartParameter[] = [
-  { key: 'temperature', title: 'Temperature', unit: '°C', safeMin: 26, safeMax: 30 },
-  { key: 'do', title: 'DO', unit: 'mg/L', safeMin: 4 },
-  { key: 'ph', title: 'pH', unit: 'pH', safeMin: 6, safeMax: 8 },
+  { key: 'temperature', title: 'Temperature', unit: '°C', color: 'var(--accent)', safeMin: 26, safeMax: 30 },
+  { key: 'do', title: 'DO', unit: 'mg/L', color: 'var(--chart-do)', safeMin: 4 },
+  { key: 'ph', title: 'pH', unit: 'pH', color: 'var(--chart-ph)', safeMin: 6, safeMax: 8 },
 ] as const;
-const chartPaletteProperties = {
-  '--trend-light-in-range': chartPalette.light.inRange,
-  '--trend-light-out-of-range': chartPalette.light.outOfRange,
-  '--trend-light-safe-range': chartPalette.light.safeRange,
-  '--trend-light-overnight': chartPalette.light.overnight,
-  '--trend-light-offline-gap': chartPalette.light.offlineGap,
-  '--trend-dark-in-range': chartPalette.dark.inRange,
-  '--trend-dark-out-of-range': chartPalette.dark.outOfRange,
-  '--trend-dark-safe-range': chartPalette.dark.safeRange,
-  '--trend-dark-overnight': chartPalette.dark.overnight,
-  '--trend-dark-offline-gap': chartPalette.dark.offlineGap,
-} as CSSProperties;
 const TREND_READING_LIMIT = 2000;
 const EMPTY_READINGS: Reading[] = [];
 const tickFormatters = [
@@ -178,20 +167,20 @@ const TrendChartPlot = memo(function TrendChartPlot({ parameter, plottedRows, ni
   return <div className="trend-chart-frame" id={`trend-chart-${parameter.key}`} role="img" aria-label={`${parameter.title} trend chart. Configured safe range ${safeRangeLabel(parameter)}; overnight windows and sensor gaps highlighted.`}>
     {plottedRows.length === 0 ? <EmptyState>No readings are available for this range.</EmptyState> : <ResponsiveContainer>
       <LineChart data={plottedRows} margin={{ top: 10, right: 12, bottom: 10, left: 0 }}>
-        <defs><pattern id={`gap-pattern-${parameter.key}`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--glass-bg-strong)" fillOpacity="0.16" /><line x1="0" y1="0" x2="0" y2="7" stroke="var(--trend-offline-gap)" strokeOpacity="0.65" strokeWidth="2" /></pattern></defs>
+        <defs><pattern id={`gap-pattern-${parameter.key}`} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="var(--glass-bg-strong)" fillOpacity="0.16" /><line x1="0" y1="0" x2="0" y2="7" stroke="var(--text-secondary)" strokeOpacity="0.65" strokeWidth="2" /></pattern></defs>
         <CartesianGrid stroke="var(--control-border)" strokeDasharray="4 4" />
-        {nightWindows.filter((item) => item.x2 >= zoomFrom && item.x1 <= zoomTo).map((item) => <ReferenceArea key={`night-${item.x1}`} x1={item.x1} x2={item.x2} fill="var(--trend-overnight)" fillOpacity={0.12} ifOverflow="hidden" />)}
-        <ReferenceArea y1={parameter.safeMin ?? yMin} y2={parameter.safeMax ?? yMax} ifOverflow="hidden" fill="var(--trend-safe-range)" fillOpacity={0.14} />
+        {nightWindows.filter((item) => item.x2 >= zoomFrom && item.x1 <= zoomTo).map((item) => <ReferenceArea key={`night-${item.x1}`} x1={item.x1} x2={item.x2} fill="var(--chart-night)" fillOpacity={0.12} ifOverflow="hidden" />)}
+        <ReferenceArea y1={parameter.safeMin ?? yMin} y2={parameter.safeMax ?? yMax} ifOverflow="hidden" fill="var(--ok)" fillOpacity={0.14} />
         {gaps.filter((gap) => gap.x2 >= zoomFrom && gap.x1 <= zoomTo).map((gap) => <ReferenceArea key={`gap-${gap.x1}`} x1={gap.x1} x2={gap.x2} fill={`url(#gap-pattern-${parameter.key})`} ifOverflow="hidden" />)}
         <XAxis dataKey="timestamp" type="number" scale="time" domain={[zoomFrom, zoomTo]} ticks={ticks.length > 1 ? ticks : undefined} tickCount={5} minTickGap={24} allowDataOverflow
           stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)', fontSize: 10 }}
           tickFormatter={(value: number) => tickFormatters[zoomTo - zoomFrom <= 3_600_000 ? 2 : zoomTo - zoomFrom <= 2 * 86_400_000 ? 1 : 0].format(value)} />
         <YAxis domain={[yMin, yMax]} allowDataOverflow width={48} stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} />
         <Tooltip contentStyle={{ background: 'var(--glass-bg-strong)', border: '1px solid var(--control-border)', borderRadius: 'var(--radius-md)', color: 'var(--text-primary)' }} labelStyle={{ color: 'var(--text-primary)' }} labelFormatter={(value) => `${formatManilaDateTime(new Date(Number(value)), { second: '2-digit' })} PHT`} formatter={(value) => [typeof value === 'number' && Number.isFinite(value) ? `${value.toFixed(2)} ${parameter.unit}` : '—', parameter.title]} />
-        <Line dataKey={parameter.key === 'do' ? 'doMgL' : parameter.key} name={parameter.title} stroke="var(--trend-in-range)" strokeWidth={2}
+        <Line dataKey={parameter.key === 'do' ? 'doMgL' : parameter.key} name={parameter.title} stroke={parameter.color} strokeWidth={2}
           dot={(props: { cx?: number; cy?: number; value?: number; index?: number }) => {
             if (props.cx === undefined || props.cy === undefined || typeof props.value !== 'number') return <g key={props.index} />;
-            return <circle key={props.index} cx={props.cx} cy={props.cy} r={4} fill={isInRange(props.value, parameter) ? 'var(--trend-in-range)' : 'var(--trend-out-of-range)'} stroke="var(--glass-bg-strong)" strokeWidth={1.5} />;
+            return <circle key={props.index} cx={props.cx} cy={props.cy} r={4} fill={isInRange(props.value, parameter) ? parameter.color : 'var(--critical-text)'} stroke="var(--glass-bg-strong)" strokeWidth={1.5} />;
           }} connectNulls={false} isAnimationActive={false} />
         <Brush dataKey="timestamp" height={20} startIndex={startIndex} endIndex={endIndex}
           ariaLabel={`${parameter.title} date range: ${formatManilaDateTime(new Date(plottedRows[startIndex].timestamp), { second: '2-digit' })} to ${formatManilaDateTime(new Date(plottedRows[endIndex].timestamp), { second: '2-digit' })} PHT`}
@@ -212,7 +201,7 @@ const TrendChartPlot = memo(function TrendChartPlot({ parameter, plottedRows, ni
 });
 
 export default function TrendsPage() {
-  const { tankId, tanks: visibleTanks } = useSelectedTank();
+  const { tankId } = useSelectedTank();
   const { role } = useRole();
   const canExport = can(role, 'exportReports');
   const [range, setRange] = useState<Range>('24h');
@@ -283,7 +272,7 @@ export default function TrendsPage() {
     day: new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', month: 'short', day: 'numeric' }).format(new Date(`${day}T12:00:00+08:00`)),
     ...counts,
   })), [alertCounts]);
-  const selectedTank = visibleTanks.find((tank) => tank.id === tankId);
+  const selectedTank = (tanksQuery.data ?? []).find((tank: Tank) => tank.id === tankId);
   const currentDay = selectedTank ? rearingDay(selectedTank.rearingStartDate) : null;
   const from = dates.from.getTime();
   const to = dates.to.getTime();
@@ -305,12 +294,10 @@ export default function TrendsPage() {
       const clone = svg.cloneNode(true) as SVGSVGElement;
       const styles = getComputedStyle(container);
       [
-        '--text-primary', '--text-secondary', '--control-border', '--critical-text', '--warn-text',
-        '--glass-bg-strong', '--accent', '--trend-in-range', '--trend-out-of-range',
-        '--trend-safe-range', '--trend-overnight', '--trend-offline-gap',
+        '--text-primary', '--text-secondary', '--control-border', '--ok', '--chart-night',
+        '--critical-text', '--warn-text', '--glass-bg-strong', '--accent', '--chart-do', '--chart-ph',
       ].forEach((name) => clone.style.setProperty(name, styles.getPropertyValue(name)));
       clone.style.backgroundColor = styles.backgroundColor;
-      clone.style.fontFamily = styles.fontFamily;
       clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       const dimensions = svg.getBoundingClientRect();
       const width = Math.max(1, Math.round(dimensions.width));
@@ -354,7 +341,7 @@ export default function TrendsPage() {
         ...rows.map((row) => {
           const value = metricValue(row, parameter);
           const quality = isValidMeasurement(parameter, value) ? '' : 'Unavailable or invalid sensor value; excluded from statistics and chart line';
-          return [selectedTank?.site ?? '', formatManilaDateTime(new Date(row.timestamp)), formatTankName(selectedTank?.name ?? tankId ?? ''), value, quality];
+          return [selectedTank?.site ?? '', formatManilaDateTime(new Date(row.timestamp)), selectedTank?.name ?? tankId ?? '', value, quality];
         }),
       ];
       downloadBlob(`hydrosense-${parameter}-trends-${range}.csv`, new Blob([toCsv(csvRows)], { type: 'text/csv;charset=utf-8' }));
@@ -368,7 +355,7 @@ export default function TrendsPage() {
     try {
       const csvRows = [
         ['Hatchery', 'Tank', 'Date (PHT)', 'Warnings', 'Critical'],
-        ...Object.entries(alertCounts).sort(([left], [right]) => left.localeCompare(right)).map(([day, counts]) => [selectedTank?.site ?? '', formatTankName(selectedTank?.name ?? tankId ?? ''), day, counts.warning, counts.critical]),
+        ...Object.entries(alertCounts).sort(([left], [right]) => left.localeCompare(right)).map(([day, counts]) => [selectedTank?.site ?? '', selectedTank?.name ?? tankId ?? '', day, counts.warning, counts.critical]),
       ];
       downloadBlob(`hydrosense-alert-frequency-${range}.csv`, new Blob([toCsv(csvRows)], { type: 'text/csv;charset=utf-8' }));
       setExportMessage('Alert frequency CSV downloaded.');
@@ -377,11 +364,12 @@ export default function TrendsPage() {
     }
   }
 
+  const latestReading = rows[rows.length - 1];
   return (
-    <div className="stack trends-screen" style={chartPaletteProperties}>
+    <div className="stack trends-screen">
       <PageHeading
         title="Trends"
-        description={`Showing data for ${selectedTank ? hatcheryLabel(selectedTank.site) : 'selected hatchery'} · ${formatTankName(selectedTank?.name ?? 'selected tank')}.`}
+        description={`${selectedTank?.site ?? 'Selected hatchery'} · ${selectedTank?.name ?? 'Selected tank'}${latestReading ? ` · Last reading ${formatManilaDateTime(new Date(latestReading.timestamp))} PHT` : ''}`}
       />
       <div className="trends-toolbar">
         <div className="tabs" role="group" aria-label="Trend range">
@@ -497,7 +485,7 @@ export default function TrendsPage() {
                     <div><span>In range</span><strong>{stat.percentInRange === null ? '—' : `${stat.percentInRange.toFixed(1)}%`}</strong></div>
                   </div>
                   <div className="trend-chart-footer">
-                    <div className="trend-card-legend"><span><i className="trend-line-key" />In-range reading</span><span><i className="trend-excursion-key" />Out-of-range reading</span><span><i className="trend-safe-key" />Safe range</span><span><i className="trend-night-key" />Overnight</span><span><i className="trend-gap-key" />Offline gap</span></div>
+                    <div className="trend-card-legend"><span><i className="trend-line-key" style={{ background: parameter.color }} />In-range reading</span><span><i className="trend-excursion-key" />Out-of-range reading</span><span><i className="trend-safe-key" />Safe range</span><span><i className="trend-night-key" />Overnight</span><span><i className="trend-gap-key" />Offline gap</span></div>
                     <ChartGuide title={parameter.title} />
                   </div>
                 </article>;
@@ -526,6 +514,9 @@ export default function TrendsPage() {
                   <p className="small muted">Switch the selected tank to compare its cycle against another rearing cycle.</p>
                 </div>
               </article>
+            </section>
+
+            <section className="trends-secondary-grid">
               <article className="card glass trends-alert-frequency-card">
                 <header className="trends-section-heading">
                   <div><h2 className="card-title">Alert Frequency</h2><p>Alerts per day · selected range</p></div>
@@ -534,28 +525,21 @@ export default function TrendsPage() {
                 {!alertFrequency.length ? <EmptyState>No alerts occurred in this range.</EmptyState> :
                   <><div className="trend-chart-frame trends-alert-frequency-chart" id="trend-chart-alert-frequency" role="img" aria-label="Daily warning and critical alert frequency chart">
                     <svg viewBox="0 0 400 180" preserveAspectRatio="none" aria-hidden="true">
+                      {[30, 70, 110, 150].map((y) => <line key={y} x1="20" x2="396" y1={y} y2={y} stroke="var(--control-border)" strokeDasharray="4 4" />)}
                       {(() => {
-                        const maximum = Math.max(4, Math.ceil(Math.max(...alertFrequency.map((item) => item.warning + item.critical)) / 4) * 4);
-                        const slotWidth = 352 / alertFrequency.length;
-                        const barWidth = Math.min(24, slotWidth * 0.6);
-                        const labelStep = Math.ceil(alertFrequency.length / 6);
-                        return <>
-                          {Array.from({ length: 5 }, (_, index) => {
-                            const y = 18 + index * 32;
-                            return <g key={index}><line x1="38" x2="390" y1={y} y2={y} stroke="var(--control-border)" strokeDasharray="3 4" /><text x="30" y={y + 3} textAnchor="end" fill="var(--text-secondary)" fontSize="10">{maximum * (4 - index) / 4}</text></g>;
-                          })}
-                          {alertFrequency.map((item, index) => {
-                            const x = 38 + slotWidth * index + (slotWidth - barWidth) / 2;
-                            const warningHeight = item.warning / maximum * 128;
-                            const criticalHeight = item.critical / maximum * 128;
-                            return <g key={item.date}>
-                              <title>{`${item.day}: ${item.warning} warnings, ${item.critical} critical`}</title>
-                              <rect x={x} y={146 - warningHeight} width={barWidth} height={warningHeight} rx="2" fill="var(--warn-text)" />
-                              <rect x={x} y={146 - warningHeight - criticalHeight} width={barWidth} height={criticalHeight} rx="2" fill="var(--critical-text)" />
-                              {index % labelStep === 0 && <text x={Math.max(58, Math.min(370, x + barWidth / 2))} y="166" textAnchor="middle" fill="var(--text-secondary)" fontSize="10">{item.day}</text>}
-                            </g>;
-                          })}
-                        </>;
+                        const maximum = Math.max(1, ...alertFrequency.map((item) => item.warning + item.critical));
+                        const slotWidth = 376 / alertFrequency.length;
+                        const barWidth = Math.min(22, slotWidth * 0.55);
+                        return alertFrequency.map((item, index) => {
+                          const x = 20 + slotWidth * index + (slotWidth - barWidth) / 2;
+                          const warningHeight = item.warning / maximum * 120;
+                          const criticalHeight = item.critical / maximum * 120;
+                          return <g key={item.date}>
+                            <rect x={x} y={150 - warningHeight} width={barWidth} height={warningHeight} rx="2" fill="var(--warn-text)" />
+                            <rect x={x} y={150 - warningHeight - criticalHeight} width={barWidth} height={criticalHeight} rx="2" fill="var(--critical-text)" />
+                            <text x={x + barWidth / 2} y="169" textAnchor="middle" fill="var(--text-secondary)" fontSize="9">{item.day}</text>
+                          </g>;
+                        });
                       })()}
                     </svg>
                   </div><div className="trend-card-legend"><span><i className="trend-warning-key" />Warnings</span><span><i className="trend-critical-key" />Critical</span></div></>}

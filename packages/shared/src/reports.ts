@@ -12,7 +12,6 @@ import type {
 } from './types';
 import { DEFAULT_THRESHOLDS, formatMeasuredParameterLabel } from './rules/status';
 import { isValidMeasurement } from './rules/reading';
-import { formatTankName } from './format';
 import { activityInHatchery, hatcheryId } from './hatcheries';
 import type { HydroSenseApi } from './api/types';
 
@@ -260,7 +259,7 @@ export function buildReport(
     resolved: alerts.filter((alert) => alert.status === 'resolved').length,
   };
   const safePercentages = statisticsRows.filter((item) => item.percentInRange !== null).map((item) => `${formatMeasuredParameterLabel(item.parameter)} ${item.percentInRange!.toFixed(1)}%`);
-  const summary = `${readings.length} readings and ${alerts.length} alerts were recorded for ${tanks.map((tank) => formatTankName(tank.name)).join(', ')}. ` +
+  const summary = `${readings.length} readings and ${alerts.length} alerts were recorded for ${tanks.map((tank) => tank.name).join(', ')}. ` +
     `${alertCounts.critical} critical and ${alertCounts.warning} warning alerts; in-range reading percentages: ${safePercentages.join(', ') || 'not available'}.`;
   return {
     id: reportId,

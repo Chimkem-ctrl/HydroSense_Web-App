@@ -49,7 +49,7 @@ describe('activity log CSV export', () => {
     const csv = activityLogCsv([{ id: 'a', tankId: 'tank-a', kind: 'OPERATION', type: 'Feeding', occurredAt: '2025-01-01T00:00:00Z', operator: 'A', notes: '' }], [{
       id: 'tank-a', name: 'Tank 2', site: 'Sagay', rearingStartDate: '2025-01-01', deviceId: 'device',
     }]);
-    expect(csv).toContain(',"Tank 02",');
+    expect(csv).toContain(',"02",');
     expect(csv).not.toContain('tank-a');
   });
 

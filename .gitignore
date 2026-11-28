@@ -9,7 +9,9 @@ backend/.env.local
 backend/supabase/.env
 backend/supabase/.env.local
 apps/mobile/.expo/
+/.expo/
 apps/mobile/android/
 apps/mobile/ios/
+apps/mobile/google-services.json
 .temp/
 *.log

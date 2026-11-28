@@ -7,7 +7,6 @@ const admins = ['admin'] as const;
 export const ROLE_MATRIX = {
   live: all,
   tanks: all,
-  esp32Setup: managers,
   systemHealth: all,
   trends: all,
   alerts: all,

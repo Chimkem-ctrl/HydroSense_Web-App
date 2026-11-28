@@ -17,8 +17,6 @@
 #define DO_RX_PIN 16
 #define DO_TX_PIN 11
 #define DO_SLAVE_ID 1
-#define SIM_TX_PIN 17
-#define SIM_RX_PIN 18
 #define SD_CS_PIN 10
 #define SD_MOSI_PIN 14
 #define SD_SCK_PIN 12
@@ -29,15 +27,11 @@ const char* HYDROSENSE_API_URL =
   "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/ingest/readings";
 const char* HARDWARE_API_KEY =
   "REPLACE_WITH_HARDWARE_API_KEY";
-const char* SMS_CLAIM_URL =
-  "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/sms/claim";
-const char* SMS_COMPLETE_URL =
-  "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/sms/complete";
 const char* THRESHOLDS_URL =
   "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/thresholds";
 const char* HEARTBEAT_URL =
   "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/heartbeat";
-const char* SMS_ROOT_CA = R"EOF(
+const char* API_ROOT_CA = R"EOF(
 -----BEGIN CERTIFICATE-----
 MIIDdTCCAl2gAwIBAgILBAAAAAABFUtaw5QwDQYJKoZIhvcNAQEFBQAwVzELMAkGA1UEBhMC
 QkUxGTAXBgNVBAoTEEdsb2JhbFNpZ24gbnYtc2ExEDAOBgNVBAsTB1Jvb3QgQ0ExGzAZBgNV
@@ -121,10 +115,10 @@ OneWire* oneWire = nullptr;
 DallasTemperature* sensors = nullptr;
 ModbusMaster* modbusDO = nullptr;
 HardwareSerial SerialDO(1);
-HardwareSerial SerialSIM(2);
 ModbusDiagnosticStream doStream(SerialDO);
 Preferences preferences;
 WebServer provisionServer(80);
+WebServer commandServer(8080);
 DNSServer dnsServer;
 
 String savedWifiSsid;
@@ -148,7 +142,6 @@ unsigned long lastSample = 0;
 unsigned long lastRegular = 0;
 unsigned long lastSync = 0;
 unsigned long lastThresholdRefresh = 0;
-unsigned long lastSms = 0;
 unsigned long lastHeartbeat = 0;
 unsigned long lastMountAttempt = 0;
 bool firstSample = true;
@@ -164,7 +157,6 @@ void readDS18B20();
 void readPH();
 void readDO();
 float regsToFloat(uint16_t hi, uint16_t lo);
-void processSms();
 void initStorage();
 void loadThresholds();
 void refreshThresholds();
@@ -180,6 +172,15 @@ void handleProvisioningRoot();
 void handleProvisioningSave();
 void handleProvisioningReset();
 void handleProvisioningOptions();
+bool writeModbusReg16(uint16_t address, uint16_t value);
+bool writeModbusReg32(uint16_t address, uint32_t value);
+bool calibrateDOZero();
+bool calibrateDO100();
+bool setSalinity(uint16_t salinityPPM);
+void handleDOCmdRoot();
+void handleDOCmdCalibrate();
+void handleDOCmdSalinity();
+void handleDOCmdPoll();
 
 void setup() {
   Serial.begin(115200);
@@ -204,7 +205,6 @@ void setup() {
   sensors->begin();
 
   SerialDO.begin(4800, SERIAL_8N1, DO_RX_PIN, DO_TX_PIN);
-  SerialSIM.begin(9600, SERIAL_8N1, SIM_RX_PIN, SIM_TX_PIN);
   modbusDO = new ModbusMaster();
   modbusDO->begin(DO_SLAVE_ID, doStream);
   Serial.printf("DO Modbus: RX GPIO %d, TX GPIO %d, address %d, 4800 baud 8N1\n",
@@ -228,11 +228,14 @@ void loop() {
     return;
   }
 
+  commandServer.handleClient();
+
   unsigned long now = millis();
   if (!sdReady && now - lastMountAttempt >= 60000) initStorage();
   if (WiFi.status() == WL_CONNECTED && !clockConfigured) {
     configTime(0, 0, "pool.ntp.org", "time.nist.gov");
     clockConfigured = true;
+    initializeCommandServer();
   }
   if (WiFi.status() == WL_CONNECTED && time(nullptr) >= 1700000000 &&
       (lastHeartbeat == 0 || now - lastHeartbeat >= 60000)) {
@@ -264,10 +267,6 @@ void loop() {
       time(nullptr) >= 1700000000 && now - lastSync >= 5000) {
     lastSync = now;
     replayOne();
-  }
-  if (WiFi.status() == WL_CONNECTED && now - lastSms >= 30000) {
-    lastSms = now;
-    processSms();
   }
   delay(10);
 }
@@ -393,6 +392,109 @@ void handleProvisioningReset() {
   ESP.restart();
 }
 
+void handleDOCmdRoot() {
+  String html = R"(
+<html>
+<head><title>HydroSense DO Control</title></head>
+<body>
+<h2>DO Sensor Control</h2>
+<p><a href="/do/poll">Poll DO now</a></p>
+<p><a href="/do/calibrate?type=zero">Calibrate Zero-Point (0x1010=0x0001)</a></p>
+<p><a href="/do/calibrate?type=100">Calibrate 100% Saturation (0x1010=0x0002)</a></p>
+<p><a href="/do/salinity?ppm=0">Set Salinity to 0 PPM (0x1020=0x0000)</a></p>
+<p>Last DO reading: )";
+  if (doValid) {
+    char buf[256];
+    snprintf(buf, sizeof(buf), "%.2f mg/L (%.2f%% sat, %.2f°C)", 
+             currentDO_mgL, currentDO_sat, currentDO_temp);
+    html += buf;
+  } else {
+    html += "(invalid)";
+  }
+  html += R"(</p>
+</body>
+</html>
+)";
+  commandServer.send(200, "text/html", html);
+}
+
+void handleDOCmdPoll() {
+  readDO();
+  String response = "{\"status\":\"";
+  if (doValid) {
+    char buf[256];
+    snprintf(buf, sizeof(buf), 
+             "ok\",\"doMgL\":%.2f,\"saturation\":%.2f,\"temperature\":%.2f}", 
+             currentDO_mgL, currentDO_sat, currentDO_temp);
+    response += buf;
+  } else {
+    response += "failed\"}";
+  }
+  commandServer.send(200, "application/json", response);
+}
+
+void handleDOCmdCalibrate() {
+  String type = commandServer.arg("type");
+  String response;
+  
+  if (type == "zero") {
+    if (calibrateDOZero()) {
+      response = "{\"status\":\"ok\",\"message\":\"Zero-point calibration initiated\"}";
+      commandServer.send(200, "application/json", response);
+    } else {
+      response = "{\"status\":\"error\",\"message\":\"Calibration command failed\"}";
+      commandServer.send(500, "application/json", response);
+    }
+  } else if (type == "100") {
+    if (calibrateDO100()) {
+      response = "{\"status\":\"ok\",\"message\":\"100% saturation calibration initiated\"}";
+      commandServer.send(200, "application/json", response);
+    } else {
+      response = "{\"status\":\"error\",\"message\":\"Calibration command failed\"}";
+      commandServer.send(500, "application/json", response);
+    }
+  } else {
+    response = "{\"status\":\"error\",\"message\":\"Invalid type parameter (use 'zero' or '100')\"}";
+    commandServer.send(400, "application/json", response);
+  }
+}
+
+void handleDOCmdSalinity() {
+  if (!commandServer.hasArg("ppm")) {
+    commandServer.send(400, "application/json", "{\"status\":\"error\",\"message\":\"Missing ppm parameter\"}");
+    return;
+  }
+  
+  int ppm = commandServer.arg("ppm").toInt();
+  if (ppm < 0 || ppm > 65535) {
+    commandServer.send(400, "application/json", "{\"status\":\"error\",\"message\":\"PPM must be 0-65535\"}");
+    return;
+  }
+  
+  if (setSalinity((uint16_t)ppm)) {
+    char buf[256];
+    snprintf(buf, sizeof(buf), "{\"status\":\"ok\",\"message\":\"Salinity set to %d PPM\"}", ppm);
+    commandServer.send(200, "application/json", buf);
+  } else {
+    commandServer.send(500, "application/json", "{\"status\":\"error\",\"message\":\"Salinity command failed\"}");
+  }
+}
+
+bool commandServerInitialized = false;
+
+void initializeCommandServer() {
+  if (commandServerInitialized) return;
+  commandServer.on("/", HTTP_GET, handleDOCmdRoot);
+  commandServer.on("/do/poll", HTTP_GET, handleDOCmdPoll);
+  commandServer.on("/do/calibrate", HTTP_GET, handleDOCmdCalibrate);
+  commandServer.on("/do/salinity", HTTP_GET, handleDOCmdSalinity);
+  commandServer.begin();
+  commandServerInitialized = true;
+  Serial.println("Command server started on port 8080");
+}
+
+
+
 void readDS18B20() {
   if (!sensors) {
     tempValid = false;
@@ -417,7 +519,77 @@ void readPH() {
   }
   float voltage = ((float)rawSum / NUM_PH_SAMPLES / 4095.0) * 3.3;
   currentPH = (CAL_SLOPE * voltage) + CAL_INTERCEPT;
-  Serial.printf("pH: %.2f | Sensor voltage: %.3f V\n", currentPH, voltage);
+}
+
+bool writeModbusReg16(uint16_t address, uint16_t value) {
+  if (!modbusDO) {
+    Serial.println("DO sensor is not initialized");
+    return false;
+  }
+  while (SerialDO.available() > 0) SerialDO.read();
+  delay(50);
+  doStream.startTransaction();
+  uint8_t result = modbusDO->writeSingleRegister(address, value);
+  if (result == modbusDO->ku8MBSuccess) {
+    Serial.printf("Modbus write to 0x%04X: 0x%04X (success)\n", address, value);
+    return true;
+  } else {
+    Serial.printf("Modbus write to 0x%04X failed: 0x%02X\n", address, result);
+    doStream.printReceived();
+    return false;
+  }
+}
+
+bool writeModbusReg32(uint16_t address, uint32_t value) {
+  if (!modbusDO) {
+    Serial.println("DO sensor is not initialized");
+    return false;
+  }
+  while (SerialDO.available() > 0) SerialDO.read();
+  delay(50);
+  doStream.startTransaction();
+  uint8_t result = modbusDO->setTransmitBuffer(0, (uint16_t)((value >> 16) & 0xFFFF));
+  if (result == modbusDO->ku8MBSuccess) {
+    result = modbusDO->setTransmitBuffer(1, (uint16_t)(value & 0xFFFF));
+  }
+  if (result == modbusDO->ku8MBSuccess) {
+    result = modbusDO->writeMultipleRegisters(address, 2);
+  }
+  if (result == modbusDO->ku8MBSuccess) {
+    Serial.printf("Modbus write to 0x%04X: 0x%08lX (success)\n", address, value);
+    return true;
+  } else {
+    Serial.printf("Modbus write to 0x%04X failed: 0x%02X\n", address, result);
+    doStream.printReceived();
+    return false;
+  }
+}
+
+bool calibrateDOZero() {
+  Serial.println("Starting DO zero-point calibration (register 0x1010 = 0x0001)...");
+  if (writeModbusReg16(0x1010, 0x0001)) {
+    Serial.println("Zero-point calibration command sent. Wait 30-60 seconds for completion.");
+    return true;
+  }
+  return false;
+}
+
+bool calibrateDO100() {
+  Serial.println("Starting DO 100% saturation calibration (register 0x1010 = 0x0002)...");
+  if (writeModbusReg16(0x1010, 0x0002)) {
+    Serial.println("100% saturation calibration command sent. Wait 30-60 seconds for completion.");
+    return true;
+  }
+  return false;
+}
+
+bool setSalinity(uint16_t salinityPPM) {
+  Serial.printf("Setting salinity to %d PPM (register 0x1020)...\n", salinityPPM);
+  if (writeModbusReg16(0x1020, salinityPPM)) {
+    Serial.printf("Salinity set to %d PPM.\n", salinityPPM);
+    return true;
+  }
+  return false;
 }
 
 void readDO() {
@@ -657,7 +829,7 @@ bool thresholdViolated(int index, float value) {
 
 bool postReading(const String& body) {
   WiFiClientSecure client;
-  client.setCACert(SMS_ROOT_CA);
+  client.setCACert(API_ROOT_CA);
   HTTPClient http;
   if (!http.begin(client, HYDROSENSE_API_URL)) {
     Serial.println("Could not initialize reading API connection.");
@@ -831,55 +1003,9 @@ void sampleAndStore() {
   }
 }
 
-String readSimResponse(uint32_t timeout, bool waitForPrompt = false) {
-  String response;
-  uint32_t started = millis();
-  while (millis() - started < timeout) {
-    while (SerialSIM.available()) {
-      char c = static_cast<char>(SerialSIM.read());
-      if (response.length() < 512) response += c;
-      if (waitForPrompt && c == '>') return response;
-    }
-    if (response.indexOf("\r\nOK\r\n") >= 0 ||
-        response.indexOf("\r\nERROR\r\n") >= 0 ||
-        response.indexOf("+CME ERROR:") >= 0 ||
-        response.indexOf("+CMS ERROR:") >= 0) return response;
-    delay(1);
-  }
-  return response;
-}
-
-String simCommand(const char* command, uint32_t timeout) {
-  while (SerialSIM.available()) SerialSIM.read();
-  SerialSIM.println(command);
-  return readSimResponse(timeout);
-}
-
-bool simReady() {
-  if (simCommand("AT", 1500).indexOf("\r\nOK\r\n") < 0 ||
-      simCommand("AT+CPIN?", 2000).indexOf("+CPIN: READY") < 0) {
-    Serial.println("SIM900 unavailable or SIM not ready; SMS remains pending.");
-    return false;
-  }
-  String registration = simCommand("AT+CREG?", 2000);
-  int regMode = -1;
-  int regStatus = -1;
-  int regIndex = registration.indexOf("+CREG:");
-  if (regIndex >= 0) sscanf(registration.c_str() + regIndex, "+CREG: %d,%d", &regMode, &regStatus);
-  if (regStatus != 1 && regStatus != 5) {
-    Serial.println("SIM900 not registered on a mobile network; SMS remains pending.");
-    return false;
-  }
-  if (simCommand("AT+CMGF=1", 2000).indexOf("\r\nOK\r\n") < 0) {
-    Serial.println("SIM900 could not enable SMS text mode; SMS remains pending.");
-    return false;
-  }
-  return true;
-}
-
 bool hardwareApiPost(const char* url, const String& body, String& response) {
   WiFiClientSecure client;
-  client.setCACert(SMS_ROOT_CA);
+  client.setCACert(API_ROOT_CA);
   HTTPClient http;
   if (!http.begin(client, url)) {
     Serial.println("Could not initialize hardware API connection.");
@@ -896,86 +1022,4 @@ bool hardwareApiPost(const char* url, const String& body, String& response) {
   response = http.getString();
   http.end();
   return true;
-}
-
-bool validSmsFields(const String& phone, const String& text) {
-  if (phone.length() < 8 || phone.length() > 16 || phone[0] != '+' ||
-      phone[1] < '1' || phone[1] > '9' || text.isEmpty() || text.length() > 150) return false;
-  for (size_t i = 1; i < phone.length(); ++i) {
-    if (phone[i] < '0' || phone[i] > '9') return false;
-  }
-  for (size_t i = 0; i < text.length(); ++i) {
-    if (text[i] < 32 || text[i] > 126) return false;
-  }
-  return true;
-}
-
-bool sendSms(const String& phone, const String& text) {
-  while (SerialSIM.available()) SerialSIM.read();
-  SerialSIM.print("AT+CMGS=\"");
-  SerialSIM.print(phone);
-  SerialSIM.println("\"");
-  if (readSimResponse(5000, true).indexOf('>') < 0) {
-    SerialSIM.write(27);
-    Serial.println("SIM900 did not provide an SMS prompt.");
-    return false;
-  }
-  SerialSIM.print(text);
-  SerialSIM.write(26);
-  String response = readSimResponse(30000);
-  if (response.indexOf("+CMGS:") < 0 || response.indexOf("\r\nOK\r\n") < 0) {
-    Serial.println("SIM900 did not confirm SMS submission; no automatic retry.");
-    return false;
-  }
-  Serial.println("SIM900 accepted SMS for sending.");
-  return true;
-}
-
-void processSms() {
-  if (WiFi.status() != WL_CONNECTED) return;
-  if (time(nullptr) < 1700000000) {
-    Serial.println("Clock not synchronized; SMS API unavailable.");
-    return;
-  }
-  if (!simReady()) return;
-
-  StaticJsonDocument<128> request;
-  request["deviceId"] = savedDeviceId;
-  String body;
-  serializeJson(request, body);
-  String response;
-  if (!hardwareApiPost(SMS_CLAIM_URL, body, response)) return;
-  StaticJsonDocument<512> result;
-  DeserializationError error = deserializeJson(result, response);
-  if (error) {
-    Serial.printf("Invalid SMS claim response: %s\n", error.c_str());
-    return;
-  }
-  if (!result.containsKey("message")) {
-    Serial.println("SMS claim response missing message field.");
-    return;
-  }
-  if (result["message"].isNull()) return;
-  String id = result["message"]["id"] | "";
-  String phone = result["message"]["phone"] | "";
-  String text = result["message"]["text"] | "";
-  if (id.isEmpty()) {
-    Serial.println("SMS claim response missing ID; message will not be retried.");
-    return;
-  }
-  bool sent = false;
-  if (validSmsFields(phone, text)) {
-    sent = sendSms(phone, text);
-  } else {
-    Serial.println("Invalid SMS recipient or text; message will not be sent.");
-  }
-  StaticJsonDocument<192> completion;
-  completion["deviceId"] = savedDeviceId;
-  completion["id"] = id;
-  completion["status"] = sent ? "sent" : "failed";
-  body = "";
-  serializeJson(completion, body);
-  if (!hardwareApiPost(SMS_COMPLETE_URL, body, response)) {
-    Serial.println("SMS completion was not recorded; message will not be retried.");
-  }
 }

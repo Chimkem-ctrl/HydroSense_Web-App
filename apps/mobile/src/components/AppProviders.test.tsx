@@ -15,6 +15,7 @@ vi.mock('react-native', () => ({
 }));
 vi.mock('lucide-react-native', () => ({ Check: 'span', ChevronDown: 'span', MapPin: 'span' }));
 vi.mock('../services/client', () => ({ api: {}, setMobileAccessToken: vi.fn() }));
+vi.mock('../services/pushNotifications', () => ({ unregisterAndroidPush: vi.fn() }));
 vi.mock('../services/queryClient', () => ({ clearMobileQueryCache: vi.fn() }));
 vi.mock('../theme', () => ({
   uiScale: { spacing: { 2: 8, 3: 12 }, radius: { control: 12 }, type: { caption: 12, body: 16 } },

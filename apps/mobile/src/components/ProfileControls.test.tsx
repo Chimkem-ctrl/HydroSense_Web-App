@@ -21,7 +21,7 @@ describe('profile placeholder controls', () => {
   it('shows disabled notification switches', () => {
     const controls = AlertPreferenceControls();
     const switches = elements(controls, 'Switch');
-    expect(switches.map((item) => item.props.accessibilityLabel)).toEqual(['SMS alerts']);
+    expect(switches.map((item) => item.props.accessibilityLabel)).toEqual(['Email alerts']);
     expect(switches.every((item) => item.props.disabled === true && item.props.value === false)).toBe(true);
     const wrappers = elements(controls, 'View').filter((item) => {
       const style = item.props.style;

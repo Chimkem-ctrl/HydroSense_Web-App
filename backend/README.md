@@ -63,7 +63,9 @@ backend/
 | `thresholds` | Tank water-quality limits |
 | `advisory_settings` | Salinity and ammonia advisory rules |
 | `alerts` | Active and historical alert records |
-| `sms_alert_queue` | Per-recipient SMS delivery state for new alerts |
+| `push_devices` | Registered Android push devices |
+| `push_alert_queue` | Per-device push delivery and receipt state |
+| `sms_alert_queue`, `sms_preferences`, `sms_tank_subscriptions` | Legacy SMS data; no longer used for new alerts |
 | `alert_responses` | Alert acknowledgement and resolution history |
 | `manual_entries` | Manual measurements and environmental records |
 | `activity_logs` | Hatchery operations and alert/activity records |
@@ -266,19 +268,15 @@ another fresh out-of-range reading can create a new open alert; retries of the
 same reading do not. Apply the open-alert deduplication migration before
 deploying this API.
 
-New alerts queue SMS messages for distinct approved profile phone numbers in
-international E.164 format. The tank's provisioned ESP32 claims its messages
-using the hardware API key. Only one claim is issued per message; a claimed or
-failed send is not retried automatically, so interruptions can leave messages
-undelivered. The `sent` state means modem submission was confirmed, not
-recipient delivery. Pending messages are cancelled if the number no longer
-belongs to an approved profile. Deploy the SMS migration and API together,
-then upload the matching firmware; existing alerts are not backfilled.
-
-The hardware SMS routes are `POST /v1/hardware/sms/claim` and
-`POST /v1/hardware/sms/complete`, authenticated with `X-Hardware-Api-Key`.
-The shared key authenticates hardware collectively, not individual devices;
-restrict access to it and rotate it if compromised.
+New alerts queue Android push notifications for registered devices belonging
+to active approved accounts. Apply the push migration and deploy the API
+together; the migration stops SMS queuing and cancels pending SMS. Previously
+claimed SMS may still be sent by older firmware. Existing alerts are not
+backfilled. The immediate-dispatch migration requests a worker run when a
+new alert has eligible devices. Keep a trusted scheduler running for retries,
+receipt checks, and fallback. The worker also needs Expo/FCM configuration and
+installed app builds; see the mobile README for setup, reliability, and
+sign-out limitations.
 
 | Method | Path | Authentication | Purpose |
 |---|---|---|---|

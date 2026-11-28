@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, Clock3, Wifi, WifiOff } from 'lucide-react';
-import { formatManilaDateTime, formatMeasuredParameterLabel, formatTankName, getReadingStatuses, isValidMeasurement, readingAge, readingFreshness, recentWifiSignal } from '@hydrosense/shared';
+import { formatManilaDateTime, formatMeasuredParameterLabel, getReadingStatuses, isValidMeasurement, readingAge, readingFreshness, recentWifiSignal } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -10,6 +10,7 @@ import { useDeviceStatuses, useLatestReading, useTanks } from '../app/data/hooks
 import { useSelectedTank } from '../app/tank/TankContext';
 import { ReadingCard } from '../components/readings/ReadingCard';
 import { StatusBadge } from '../components/readings/StatusBadge';
+import { Esp32Setup } from '../components/readings/Esp32Setup';
 import { PageHeading } from '../components/common/PageHeading';
 import { EmptyState, ErrorState, LoadingState, StaleState } from '../components/common/States';
 
@@ -51,7 +52,7 @@ export default function LiveMonitorPage() {
         actions={reading.data ? <span className="live-update"><Clock3 size={15} aria-hidden="true" /> Last reading {formatManilaDateTime(reading.data.timestamp)} PHT</span> : undefined}
       />
       {visibleTanks.length > 0 && <div className="live-tank-switcher" role="group" aria-label="Select tank">
-        {visibleTanks.map((item) => <button key={item.id} type="button" className="button live-tank-button" aria-pressed={tankId === item.id} onClick={() => setTankId(item.id)}>{formatTankName(item.name)}</button>)}
+        {visibleTanks.map((item) => <button key={item.id} type="button" className="button live-tank-button" aria-pressed={tankId === item.id} onClick={() => setTankId(item.id)}>{item.name}</button>)}
       </div>}
       {tanks.isLoading ? <LoadingState /> :
       tanks.isError ? <ErrorState error={tanks.error} onRetry={() => void tanks.refetch()} /> :
@@ -64,7 +65,7 @@ export default function LiveMonitorPage() {
       <section className={`card live-status-banner live-status-${freshness?.stale ? 'offline' : invalidReading ? 'warning' : overallLevel}`} aria-label="Current reading status">
         <div className="live-status-copy">
           {!freshness?.stale && !invalidReading && overallLevel === 'normal' ? <CheckCircle2 size={24} aria-hidden="true" /> : <AlertTriangle size={24} aria-hidden="true" />}
-          <div><h2>{freshness?.stale ? 'Reading status unavailable while offline' : invalidReading ? 'Check probe: invalid sensor reading' : `${formatTankName(tank.name)} ${overallLevel === 'normal' ? 'readings are within the configured ranges' : 'has readings that need attention'}`}</h2><p>{freshness?.stale ? `Last reading ${readingAge(freshness.ageMs)}.` : invalidReading ? 'Invalid readings are excluded from analysis.' : overallLevel === 'normal' ? 'Temperature, dissolved oxygen and pH are normal.' : 'Review the measured readings and their status below.'}</p></div>
+          <div><h2>{freshness?.stale ? 'Reading status unavailable while offline' : invalidReading ? 'Check probe: invalid sensor reading' : `${tank.name} ${overallLevel === 'normal' ? 'readings are within the configured ranges' : 'has readings that need attention'}`}</h2><p>{freshness?.stale ? `Last reading ${readingAge(freshness.ageMs)}.` : invalidReading ? 'Invalid readings are excluded from analysis.' : overallLevel === 'normal' ? 'Temperature, dissolved oxygen and pH are normal.' : 'Review the measured readings and their status below.'}</p></div>
         </div>
         <div className="live-status-actions"><Link className="button button-primary button-soft-action" to="/entries">Activity Logs</Link><Link className="button" to="/trends">View trends</Link></div>
       </section>
@@ -111,6 +112,7 @@ export default function LiveMonitorPage() {
         ) : <EmptyState>No alerts are recorded for this tank.</EmptyState>}
       </section>
       </div>}
+      <Esp32Setup deviceId={tank?.deviceId} />
     </div>
   );
 }

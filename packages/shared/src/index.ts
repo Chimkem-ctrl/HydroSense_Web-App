@@ -3,7 +3,6 @@ export * from './roles';
 export * from './activity';
 export * from './hatcheries';
 export * from './deviceTelemetry';
-export * from './chartPalette';
 export * from './phone';
 export * from './address';
 export * from './reports';

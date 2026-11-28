@@ -90,7 +90,7 @@ it('returns a defined empty avatar when no profile picture exists', async () => 
 it('lists all tanks in the assigned Benoni hatchery, independent of the active filter', () => {
   const screen = ProfileScreen();
   const tankPicker = find(screen, (element) => element.type === 'FilterDropdown' && element.props.label === 'Tank');
-  expect(tankPicker?.props.options?.map((option) => option.label)).toEqual(['Tank 01', 'Tank 02']);
+  expect(tankPicker?.props.options?.map((option) => option.label)).toEqual(['Tank 1', 'Tank 2']);
   expect(tankPicker?.props.options?.map((option) => option.label)).not.toContain('Sagay tank');
 });
 

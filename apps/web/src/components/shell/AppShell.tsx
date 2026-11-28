@@ -1,4 +1,3 @@
-import { formatTankName } from '@hydrosense/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { ASSETS } from '../../config/assets';
@@ -222,7 +221,7 @@ export function AppShell() {
           <div className="page-controls" aria-label="Dashboard controls">
             <button type="button" className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19} /></button>
             {role === 'admin' && <HatcherySelect />}
-            <span className={`connection-pill ${deviceConnection === 'Online' ? 'connection-online' : 'connection-offline'}`} aria-label={`ESP32 ${deviceConnection}`} title={selectedTank ? `${formatTankName(selectedTank.name)} ESP32 connection` : 'ESP32 connection'}>
+            <span className={`connection-pill ${deviceConnection === 'Online' ? 'connection-online' : 'connection-offline'}`} aria-label={`ESP32 ${deviceConnection}`} title={selectedTank ? `${selectedTank.name} ESP32 connection` : 'ESP32 connection'}>
               {deviceConnection === 'Online' ? <Wifi size={16} aria-hidden="true" /> : <WifiOff size={16} aria-hidden="true" />}<span>{deviceConnection}</span>
             </span>
             <Link to="/chat" className="icon-button header-alert-link" aria-label={chatThreads.isError ? 'Chat, unread messages unavailable' : `Chat, ${unreadMessages} unread messages`} onClick={() => { setNotificationsOpen(false); setAccountMenuOpen(false); }}>

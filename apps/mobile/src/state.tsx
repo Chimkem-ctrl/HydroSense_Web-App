@@ -11,6 +11,7 @@ import { api } from './services/client';
 import { setMobileAccessToken } from './services/client';
 import { clearMobileQueryCache } from './services/queryClient';
 import { hatcheryLabel } from './management';
+import { unregisterAndroidPush } from './services/pushNotifications';
 
 const SESSION_KEY = 'hydrosense.mobile.session.v1';
 const ACCESS_TOKEN_KEY = 'hydrosense.mobile.access-token.v1';
@@ -139,12 +140,20 @@ export function SessionProvider({ children }: PropsWithChildren) {
   }, []);
 
   const signOut = useCallback(async () => {
+    let pushFailure: unknown;
+    if (Platform.OS === 'android') {
+      try {
+        await unregisterAndroidPush();
+      } catch (error) {
+        pushFailure = error;
+      }
+    }
     setMobileAccessToken(null);
     setUser(null);
     const results = await Promise.allSettled([clearStoredSession(), clearMobileQueryCache()]);
     const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failures.length) {
-      throw new Error(`Signed out, but local session cleanup was incomplete: ${failures.map((failure) => String(failure.reason)).join('; ')}`);
+    if (failures.length || pushFailure) {
+      throw new Error(`Signed out, but cleanup was incomplete: ${[...failures.map((failure) => String(failure.reason)), ...(pushFailure ? ['could not disable push notifications on the server'] : [])].join('; ')}`);
     }
   }, []);
 
