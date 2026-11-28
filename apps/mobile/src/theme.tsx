@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { AccessibilityInfo, Platform, useColorScheme } from 'react-native';
+import { chartPalette } from '@hydrosense/shared';
 import { parseThemeChoice, resolveTheme } from './themePreference';
 import type { ThemeChoice, ThemeMode } from './themePreference';
 
@@ -32,19 +33,19 @@ export const authColors = {
 
 export const palettes = {
   light: {
-    ink: '#0b1b33', muted: '#41526e', surface: '#ffffff', canvas: '#eaf3ff',
-    border: '#c4d2e8', teal: '#2563eb', warning: '#855000', critical: '#b51c1c',
+    ink: '#0b1b33', muted: chartPalette.light.offlineGap, surface: '#ffffff', canvas: '#eaf3ff',
+    border: '#c4d2e8', teal: chartPalette.light.inRange, warning: '#855000', critical: chartPalette.light.outOfRange,
     offline: '#fff3d4', selected: '#e5eeff', card: 'rgba(255,255,255,0.82)',
     cardBorder: '#ffffff', backgroundVia: '#dfeafe', backgroundTo: '#f3eefe',
-    normal: '#146b35', overlay: 'rgba(5,11,26,0.65)', onPrimary: '#ffffff',
+    normal: chartPalette.light.safeRange, overlay: 'rgba(5,11,26,0.65)', onPrimary: '#ffffff',
     glassControl: 'rgba(255,255,255,0.25)',
   },
   dark: {
-    ink: '#eaf1ff', muted: '#b6c4e0', surface: '#182a54', canvas: '#050b1a',
-    border: '#506588', teal: '#6aa2ff', warning: '#fcd34d', critical: '#fca5a5',
+    ink: '#eaf1ff', muted: chartPalette.dark.offlineGap, surface: '#182a54', canvas: '#050b1a',
+    border: '#506588', teal: chartPalette.dark.inRange, warning: '#fcd34d', critical: chartPalette.dark.outOfRange,
     offline: '#493b1e', selected: '#243d6d', card: '#122040',
     cardBorder: '#43567c', backgroundVia: '#0a1a38', backgroundTo: '#0b1030',
-    normal: '#86efac', overlay: 'rgba(0,0,0,0.75)', onPrimary: '#ffffff',
+    normal: chartPalette.dark.safeRange, overlay: 'rgba(0,0,0,0.75)', onPrimary: '#ffffff',
     glassControl: 'rgba(255,255,255,0.04)',
   },
 } as const;

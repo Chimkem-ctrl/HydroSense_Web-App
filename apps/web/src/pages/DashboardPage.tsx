@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { formatTankName } from '@hydrosense/shared';
 import type { FormEvent } from 'react';
 import { DATA_MODE } from '../app/config';
 import {
@@ -249,7 +250,7 @@ function AlertCard({
           <h3>{alert.title}</h3>
           <StatusBadge tone={critical ? 'critical' : 'warning'}>{alert.severity}</StatusBadge>
         </div>
-        <p className="alert-tank">{alert.tankName}</p>
+        <p className="alert-tank">{formatTankName(alert.tankName)}</p>
         <p className="alert-description">{alert.description}</p>
         <div className="alert-meta">
           <span><Clock3 size={13} />{alert.timestamp}</span>
@@ -435,7 +436,7 @@ export default function DashboardPage() {
       ? { ...item, hardwareId, hardwareConnected: true, sensors: 3 }
       : item);
     if (persistTankChanges(nextTanks)) {
-      setNotice(`${hardwareId} linked to ${tankToConnect.name}. This demo records the hardware association; a live gateway connection is not configured.`);
+      setNotice(`${hardwareId} linked to ${formatTankName(tankToConnect.name)}. This demo records the hardware association; a live gateway connection is not configured.`);
     }
   }
 
@@ -447,7 +448,7 @@ export default function DashboardPage() {
     const nextTanks = availableTanks.filter((item) => item.id !== tankToRemove.id);
     if (!persistTankChanges(nextTanks)) return;
     if (selectedTankId === tankToRemove.id) setSelectedTankId(nextTanks[0].id);
-    setNotice(`${tankToRemove.name} removed.`);
+    setNotice(`${formatTankName(tankToRemove.name)} removed.`);
     setTankToRemove(null);
   }
 
@@ -459,12 +460,12 @@ export default function DashboardPage() {
   function downloadReport() {
     const rows = [
       ['Metric', 'Value', 'Unit', 'Tank'],
-      ['Dissolved Oxygen', tank.dissolvedOxygen.toFixed(1), 'mg/L', tank.name],
-      ['Configured DO minimum', threshold.toFixed(1), 'mg/L', tank.name],
-      ['Temperature', tank.temperature.toFixed(1), '°C', tank.name],
-      ['pH', tank.ph.toFixed(1), 'pH', tank.name],
-      ['Salinity', 'Not measured', '', tank.name],
-      ['Active alerts', String(tankAlerts.length), '', tank.name],
+      ['Dissolved Oxygen', tank.dissolvedOxygen.toFixed(1), 'mg/L', formatTankName(tank.name)],
+      ['Configured DO minimum', threshold.toFixed(1), 'mg/L', formatTankName(tank.name)],
+      ['Temperature', tank.temperature.toFixed(1), '°C', formatTankName(tank.name)],
+      ['pH', tank.ph.toFixed(1), 'pH', formatTankName(tank.name)],
+      ['Salinity', 'Not measured', '', formatTankName(tank.name)],
+      ['Active alerts', String(tankAlerts.length), '', formatTankName(tank.name)],
     ];
     const csv = rows.map((row) => row.map((field) => `"${field.replace(/"/g, '""')}"`).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
@@ -530,7 +531,7 @@ export default function DashboardPage() {
             <label className="dashboard-tank-switcher">
               <Waves size={14} />
               <select aria-label="Select available tank" value={selectedTankId} onChange={(event) => setSelectedTankId(event.target.value)}>
-                {availableTanks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {availableTanks.map((item) => <option key={item.id} value={item.id}>{formatTankName(item.name)}</option>)}
               </select>
             </label>
             <div className="topbar-date"><Clock3 size={15} /><span>{clock.date}</span><b>{clock.time} PHT</b></div>
@@ -551,7 +552,7 @@ export default function DashboardPage() {
                   {alerts.map((alert) => (
                     <button key={alert.id} type="button" className="notification-item" onClick={() => { setSelectedAlert(alert); setNotificationOpen(false); }}>
                       <span className={`notification-dot ${alert.severity === 'CRITICAL' ? 'is-critical' : ''}`} />
-                      <span><b>{alert.title}</b><small>{alert.tankName} · {alert.acknowledged ? 'Acknowledged' : 'Needs attention'}</small></span>
+                      <span><b>{alert.title}</b><small>{formatTankName(alert.tankName)} · {alert.acknowledged ? 'Acknowledged' : 'Needs attention'}</small></span>
                     </button>
                   ))}
                   <button type="button" className="notification-footer" onClick={() => { goToSection('active-alerts'); setNotificationOpen(false); }}>
@@ -581,7 +582,7 @@ export default function DashboardPage() {
               <p>Here&apos;s the current monitoring status of your hatchery.</p>
             </div>
             <div className="welcome-controls">
-              <span className="last-updated">Selected: {tank.name} · Last updated {new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', hour12: true }).format(lastUpdated)} PHT</span>
+              <span className="last-updated">Selected: {formatTankName(tank.name)} · Last updated {new Intl.DateTimeFormat('en-PH', { timeZone: 'Asia/Manila', hour: '2-digit', minute: '2-digit', hour12: true }).format(lastUpdated)} PHT</span>
             </div>
           </section>
 
@@ -613,7 +614,7 @@ export default function DashboardPage() {
                 <div className="tank-watermark"><Waves size={86} strokeWidth={1} /></div>
                 <div className="tank-status-heading">
                   <span className="dashboard-eyebrow">SELECTED TANK</span>
-                  <h3>{tank.name} <span>— {tank.type}</span></h3>
+                  <h3>{formatTankName(tank.name)} <span>— {tank.type}</span></h3>
                   <div className="tank-badges">
                     <StatusBadge tone={overallStatus === 'CRITICAL' ? 'critical' : overallStatus === 'WARNING' ? 'warning' : 'safe'}>{overallStatus}</StatusBadge>
                     <StatusBadge tone={tank.hardwareConnected === false ? 'warning' : 'online'}>{tank.hardwareConnected === false ? 'HARDWARE NOT CONNECTED' : 'MONITORING ACTIVE'}</StatusBadge>
@@ -637,7 +638,7 @@ export default function DashboardPage() {
 
           {currentPage === 'monitoring' && (
           <section className="dashboard-section" id="water-quality">
-            <SectionHeading title="Live Water Quality" description={`${tank.name} · Latest readings at ${tank.lastReading}`} action={<span className="section-live-indicator"><span className="status-pulse" /> LIVE</span>} />
+            <SectionHeading title="Live Water Quality" description={`${formatTankName(tank.name)} · Latest readings at ${tank.lastReading}`} action={<span className="section-live-indicator"><span className="status-pulse" /> LIVE</span>} />
             <div className="parameter-grid">
               <article className="dashboard-card parameter-card">
                 <div className="parameter-top">                <span className="parameter-icon parameter-icon--aqua"><Droplets size={18} /></span><StatusBadge tone={tank.dissolvedOxygen > threshold ? 'safe' : 'warning'}>{tank.dissolvedOxygen > threshold ? 'OPTIMAL' : 'LOW'}</StatusBadge></div>
@@ -718,7 +719,7 @@ export default function DashboardPage() {
                 {filteredAlerts.map((alert) => <AlertCard key={alert.id} alert={alert} thresholdValue={alert.sensorReading ? threshold : alert.threshold ?? threshold} onAcknowledge={acknowledgeAlert} onDetails={setSelectedAlert} />)}
               </div>
             ) : (
-              <div className="dashboard-card dashboard-empty-card">{tankAlerts.length ? 'No alerts match this filter.' : `No active alerts for ${tank.name}.`}</div>
+              <div className="dashboard-card dashboard-empty-card">{tankAlerts.length ? 'No alerts match this filter.' : `No active alerts for ${formatTankName(tank.name)}.`}</div>
             )}
           </section>
 
@@ -765,11 +766,11 @@ export default function DashboardPage() {
 
           {currentPage === 'devices' && (
             <section className="dashboard-section" id="connected-devices">
-              <SectionHeading title="Connected Devices" description={`${tank.name} sensor connectivity`} action={<span className="device-online-count"><Wifi size={14} /> {tank.hardwareConnected === false ? 0 : tank.sensors} online</span>} />
+              <SectionHeading title="Connected Devices" description={`${formatTankName(tank.name)} sensor connectivity`} action={<span className="device-online-count"><Wifi size={14} /> {tank.hardwareConnected === false ? 0 : tank.sensors} online</span>} />
               <article className="dashboard-card device-card">
                 <div className="device-table-head"><span>DEVICE / SENSOR</span><span>STATUS</span><span>LAST UPDATE</span></div>
                 {tank.hardwareConnected === false ? (
-                  <p className="dashboard-empty">No monitoring hardware is connected to {tank.name}.</p>
+                  <p className="dashboard-empty">No monitoring hardware is connected to {formatTankName(tank.name)}.</p>
                 ) : deviceSensors.map((device) => (
                   <div className="device-row" key={device.sensor}>
                     <span className="device-name"><span className="device-icon"><Activity size={15} /></span>                    <span><b>{device.sensor}</b><small>{tank.hardwareId ?? `HS-${String(Number(tank.id.slice(-2))).padStart(3, '0')}`}</small></span></span>
@@ -794,7 +795,7 @@ export default function DashboardPage() {
               <div className="tank-management-list">
                 {availableTanks.map((item) => (
                   <div className="tank-management-row" key={item.id}>
-                    <div><b>{item.name}</b><span>{item.type}</span></div>
+                    <div><b>{formatTankName(item.name)}</b><span>{item.type}</span></div>
                     <label>Hardware ID<input value={hardwareDrafts[item.id] ?? item.hardwareId ?? ''} onChange={(event) => setHardwareDrafts((current) => ({ ...current, [item.id]: event.target.value }))} placeholder="Enter device ID" /></label>
                     <span className={`tank-hardware-status${item.hardwareConnected === false ? ' is-disconnected' : ''}`}>{item.hardwareConnected === false ? 'Not connected' : 'Connected'}</span>
                     <div className="tank-management-actions">
@@ -837,7 +838,7 @@ export default function DashboardPage() {
       )}
       {tankToRemove && <ConfirmActionDialog
         title="Remove tank?"
-        message={`Are you sure you want to remove ${tankToRemove.name} and its hardware association? This cannot be undone.`}
+        message={`Are you sure you want to remove ${formatTankName(tankToRemove.name)} and its hardware association? This cannot be undone.`}
         confirmLabel="Remove tank"
         onCancel={() => setTankToRemove(null)}
         onConfirm={() => removeTank(tankToRemove)}
@@ -851,7 +852,7 @@ export default function DashboardPage() {
             </div>
             <StatusBadge tone={selectedAlert.severity === 'CRITICAL' ? 'critical' : 'warning'}>{selectedAlert.severity}</StatusBadge>
             <h2 id="alert-modal-title">{selectedAlert.title}</h2>
-            <p className="modal-tank">{selectedAlert.tankName}</p>
+            <p className="modal-tank">{formatTankName(selectedAlert.tankName)}</p>
             <div className="modal-details-grid">
               <div><span>Timestamp</span><b>{selectedAlert.timestamp}</b></div>
               <div><span>Source</span><b>{selectedAlert.source}</b></div>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { Camera, Eye, EyeOff, LoaderCircle, X } from 'lucide-react';
-import { formatManilaDateTime, validatePasswordChange } from '@hydrosense/shared';
+import { formatManilaDateTime, formatTankName, validatePasswordChange } from '@hydrosense/shared';
 import { useAuth, useRole } from '../app/auth/RoleContext';
 import { ROLE_LABELS } from '../app/config';
 import { useProfileSite, useTanks } from '../app/data/hooks';
@@ -137,10 +137,12 @@ export default function ProfilePage() {
                   <div><dt>Employee ID</dt><dd>{user.employeeId || 'N/A'}</dd></div>
                   {role !== 'admin' && <div><dt>Hatchery / site</dt><dd>{site.isLoading ? 'Loading...' : site.isError ? <ErrorState error={site.error} onRetry={() => void site.refetch()} /> : site.data?.trim() ? hatcheryLabel(site.data) : 'N/A'}</dd></div>}
                   <div><dt>Position</dt><dd>{user.position || 'N/A'}</dd></div>
-                  <div><dt>Email</dt><dd>{user.email || 'N/A'}</dd></div>
                   <div><dt>Address</dt><dd>{user.address || 'N/A'}</dd></div>
                   <div id="security" className="profile-security"><dt>Change Password</dt><dd><button className="button" type="button" onClick={() => { setShowCurrentPassword(false); setShowNewPassword(false); setShowConfirmPassword(false); setPasswordSuccess(false); setPasswordOpen(true); }}>Change password</button>{passwordSuccess && <p role="status">Password changed successfully.</p>}</dd></div>
-                  <div><dt>Phone</dt><dd>{user.phone || 'N/A'}</dd></div>
+                  <div className="profile-contact-pair">
+                    <dt>Phone</dt><dd>{user.phone || 'N/A'}</dd>
+                    <dt>Email</dt><dd>{user.email || 'N/A'}</dd>
+                  </div>
                 </dl>
               </section>
               <section className="profile-group" aria-labelledby="profile-emergency">
@@ -161,17 +163,15 @@ export default function ProfilePage() {
           </>}
         </section>
 
-        <section id="alerts" className="card profile-preferences" aria-labelledby="alerts-title">
-          <div className="profile-panel-heading"><h2 id="alerts-title">Alert Notifications</h2></div>
-          <div className="profile-alert-row">
-            <ToggleSwitch id="sms-alerts" label="SMS alerts" checked={false} onChange={() => {}} disabled />
-          </div>
-          <div className="profile-alert-row">
-            <ToggleSwitch id="email-alerts" label="Email alerts" checked={false} onChange={() => {}} disabled />
-          </div>
-        </section>
-
-        <AppearancePanel />
+        <div className="card profile-preferences">
+          <section id="alerts" className="profile-preference-section" aria-labelledby="alerts-title">
+            <div className="profile-panel-heading"><h2 id="alerts-title">Alert Notifications</h2></div>
+            <div className="profile-alert-row">
+              <ToggleSwitch id="sms-alerts" label="SMS alerts" checked={false} onChange={() => {}} disabled />
+            </div>
+          </section>
+          <AppearancePanel />
+        </div>
 
         <section id="device-maintenance" className="card profile-preferences" aria-labelledby="device-maintenance-title">
           <div className="profile-panel-heading"><h2 id="device-maintenance-title">Device Maintenance</h2></div>
@@ -180,16 +180,17 @@ export default function ProfilePage() {
             <label className="field">Tank
               <Select value={maintenanceTanks.some((item) => item.id === maintenanceTankId) ? maintenanceTankId : ''} disabled={maintenanceTanks.length === 0} onChange={(event) => setMaintenanceTankId(event.target.value)}>
                 <option value="">Select a tank</option>
-                {maintenanceTanks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {maintenanceTanks.map((item) => <option key={item.id} value={item.id}>{formatTankName(item.name)}</option>)}
               </Select>
             </label>
             {hatchery && maintenanceTanks.length === 0 && <p className="small muted">No tanks are available for this hatchery.</p>}
           </>}
           <div className="profile-actions">
-            {role === 'operator' ? <>
-              <button className="button" type="button" disabled>Request calibration</button>
-              <button className="button" type="button" disabled>Request reboot</button>
-            </> : <button className="button" type="button" disabled>Reboot device</button>}
+            {role === 'operator' && <button className="button" type="button" disabled>Request calibration</button>}
+            <div className="field profile-reboot-action">
+              <span>Reboot device</span>
+              <button className="button" type="button" title="Reboot device" disabled>{role === 'operator' ? 'Request reboot' : 'Reboot device'}</button>
+            </div>
           </div>
           </div>
         </section>

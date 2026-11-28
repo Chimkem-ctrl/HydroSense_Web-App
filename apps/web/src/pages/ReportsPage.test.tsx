@@ -120,10 +120,10 @@ describe('ReportsPage filters dropdown', () => {
   });
 
   it.each([
-    ['Raw readings', 'Tank 01', '01'],
-    ['Raw readings', 'TANK 2', '02'],
-    ['Alerts', 'Tank 01', '01'],
-    ['Calibration log', 'TANK 2', '02'],
+    ['Raw readings', 'Tank 01', 'Tank 01'],
+    ['Raw readings', 'TANK 2', 'Tank 02'],
+    ['Alerts', 'Tank 01', 'Tank 01'],
+    ['Calibration log', 'TANK 2', 'Tank 02'],
   ])('exports %s with the displayed number for %s', async (dataset, name, number) => {
     vi.mocked(api.listTanks).mockResolvedValue([{ id: 'tank-1', name, site: 'Test site', rearingStartDate: '2025-01-01', deviceId: 'device-1' }]);
     vi.mocked(api.listAlerts).mockResolvedValue([{ id: 'alert', tankId: 'tank-1', parameter: 'ph', value: 6, threshold: '7', severity: 'warning', status: 'open', createdAt: new Date().toISOString() }]);

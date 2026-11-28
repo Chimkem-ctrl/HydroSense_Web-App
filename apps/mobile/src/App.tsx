@@ -39,7 +39,6 @@ import { ThemeProvider, uiScale, useTheme } from './theme';
 import { HeaderToolbar } from './components/HeaderToolbar';
 import { AppProviders } from './components/AppProviders';
 import { AuditLogsScreen, ProfileScreen, UsersScreen } from './managementScreens';
-import { CriticalAlertModal } from './components/CriticalAlertModal';
 import { BlurTargetContext, TabBarVisibleContext } from './components/ui';
 import { SplashGate } from './splashScreen';
 import { ChatScreen } from './ChatScreen';
@@ -222,7 +221,6 @@ function AppNavigation() {
       {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.15 }] }]} accessible={false} />}
     </BlurTargetView>
     <BlurTargetContext.Provider value={blurTarget}>
-    {user && <CriticalAlertModal />}
     <NavigationContainer ref={navigationRef} linking={linking} theme={{ ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme), colors: { ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme).colors, primary: colors.teal, background: user ? 'transparent' : colors.canvas, card: colors.surface, text: colors.ink, border: colors.border } }}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <LiveSync />
