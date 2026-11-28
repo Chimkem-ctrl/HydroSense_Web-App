@@ -9,7 +9,7 @@ describe('role matrix v5', () => {
     'exportReports', 'exportAlertLog', 'exportChart',
   ];
   const managers: Capability[] = [
-    'validation', 'calibration', 'usersAndRoles', 'thresholdsAndRules', 'fleet', 'batchTracking', 'registerTank', 'removeTank', 'esp32Setup',
+    'validation', 'calibration', 'usersAndRoles', 'thresholdsAndRules', 'fleet', 'batchTracking', 'registerTank', 'removeTank',
     'editThresholds', 'editAdvisoryRules', 'editValidationTolerances', 'resolveAlert',
   ];
   const admins: Capability[] = ['auditLogs', 'assignRoles', 'reviewSignupRequests', 'viewAuditLogs'];

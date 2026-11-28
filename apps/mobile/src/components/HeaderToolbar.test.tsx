@@ -2,7 +2,7 @@ import { Children, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ panel: null as string | null, role: 'operator' as 'operator' | 'manager' | 'admin', mode: 'light' as 'light' | 'dark', width: 390, height: 844, headerLayout: { height: 67, rowY: 8, rowHeight: 48 }, insets: { top: 24, bottom: 34, left: 0, right: 0 }, platform: 'android', alerts: [] as Array<{ id: string; status: string; severity: string; parameter: string; value: string; threshold: string; createdAt?: string }>, tanksLoading: false, tanksError: null as Error | null, refetchTanks: vi.fn(), setPanel: vi.fn(), setTankId: vi.fn(), acknowledge: vi.fn(), ackError: null as Error | null }));
+const state = vi.hoisted(() => ({ panel: null as string | null, role: 'operator' as 'operator' | 'manager' | 'admin', mode: 'light' as 'light' | 'dark', width: 390, height: 844, headerLayout: { height: 67, rowY: 8, rowHeight: 48 }, insets: { top: 24, bottom: 34, left: 0, right: 0 }, platform: 'android', alerts: [] as Array<{ id: string; status: string; severity: string; parameter: string; value: string; threshold: string }>, tanksLoading: false, tanksError: null as Error | null, refetchTanks: vi.fn(), setPanel: vi.fn(), setTankId: vi.fn() }));
 vi.mock('react', async (importOriginal) => {
   const react = await importOriginal<typeof import('react')>();
   return {
@@ -23,11 +23,7 @@ vi.mock('react-native', () => ({
   useWindowDimensions: () => ({ width: state.width, height: state.height }),
 }));
 vi.mock('@react-native-community/netinfo', () => ({ default: { addEventListener: vi.fn() } }));
-vi.mock('@tanstack/react-query', () => ({
-  useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[0] === 'alerts' ? state.alerts : [], isError: false }),
-  useMutation: () => ({ isPending: false, error: state.ackError, mutate: state.acknowledge, reset: vi.fn() }),
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
-}));
+vi.mock('@tanstack/react-query', () => ({ useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[0] === 'alerts' ? state.alerts : [], isError: false }) }));
 vi.mock('lucide-react-native', () => Object.fromEntries([
   'Activity', 'AlertTriangle', 'ArrowLeft', 'Bell', 'Check', 'ChevronDown', 'ClipboardList', 'Database', 'FileText',
   'LayoutDashboard', 'LogOut', 'MapPin', 'Menu', 'MessageCircle', 'Sliders', 'UserRound', 'Users', 'Waves', 'Wifi', 'WifiOff', 'X',
@@ -37,17 +33,16 @@ vi.mock('react-native-paper', () => ({ Menu: 'PaperMenu' }));
 vi.mock('../services/client', () => ({ api: {}, listPendingAccounts: vi.fn(), liveClient: null }));
 vi.mock('../state', () => ({
   useSession: () => ({ user: { name: 'Test User', role: state.role }, signOut: vi.fn() }),
-  useTankSelection: () => ({ tanks: [{ id: '1', name: 'Tank 01', site: 'Site' }], allTanks: [{ id: '1', name: 'Tank 01', site: 'Site' }], tankId: '1', setTankId: state.setTankId, isLoading: state.tanksLoading, error: state.tanksError, refetch: state.refetchTanks }),
+  useTankSelection: () => ({ tanks: [{ id: '1', name: 'Tank 01', site: 'Site' }], tankId: '1', setTankId: state.setTankId, isLoading: state.tanksLoading, error: state.tanksError, refetch: state.refetchTanks }),
 }));
 vi.mock('../theme', () => ({
   uiScale: { radius: { pill: 999 }, type: { caption: 12 } },
   useTheme: () => ({ mode: state.mode, colors: { ink: '#000', muted: '#444', teal: '#06c', border: '#ccc', surface: '#fff', card: state.mode === 'dark' ? '#122040' : 'rgba(255,255,255,0.82)', selected: '#def', normal: '#080', warning: '#a80', critical: '#c00', overlay: '#000' }, reduceMotion: false }),
 }));
-vi.mock('./ui', () => ({ Brand: 'Brand', Button: 'Button' }));
+vi.mock('./ui', () => ({ Brand: 'Brand' }));
 vi.mock('./HatcheryPicker', () => ({ HatcheryPicker: 'HatcheryPicker' }));
 
 import { HeaderToolbar } from './HeaderToolbar';
-import { CriticalAlertModal } from './CriticalAlertModal';
 import type { BottomTabHeaderProps } from '@react-navigation/bottom-tabs';
 
 function elements(node: ReactNode, type: string): ReactElement<Record<string, unknown>>[] {
@@ -83,8 +78,6 @@ beforeEach(() => {
   state.insets = { top: 24, bottom: 34, left: 0, right: 0 };
   state.platform = 'android';
   state.alerts = [];
-  state.ackError = null;
-  state.acknowledge.mockClear();
   state.setPanel.mockClear();
   state.setTankId.mockClear();
   vi.mocked(props.navigation.navigate).mockClear();
@@ -179,8 +172,6 @@ describe('account profile controls', () => {
 
   it('positions notifications beneath the bell within the viewport', () => {
     state.panel = 'notifications';
-    state.alerts = [{ id: 'critical', status: 'open', severity: 'critical', parameter: 'ph', value: '5', threshold: '6', createdAt: '2024-01-02T00:00:00Z' }];
-    state.ackError = new Error('Try again');
     const root = HeaderToolbar(props);
     const menu = elements(root, 'PaperMenu').find((item) => item.props.visible);
     expect(menu?.props.anchorPosition).toBe('bottom');
@@ -189,21 +180,6 @@ describe('account profile controls', () => {
     (menu?.props.onDismiss as () => void)();
     expect(state.setPanel).toHaveBeenCalledWith(null);
     expect(elements(root, 'Text').some((item) => item.props.children === 'View all')).toBe(true);
-    const bell = elements(menu?.props.anchor as ReactNode, 'Pressable')[0];
-    expect(elements(bell, 'Text')[0].props.children).toBe(1);
-    const critical = elements(menu, 'ScrollView')[0].props.children as ReactNode[];
-    expect(isValidElement(critical[1]) && critical[1].type).toBe(CriticalAlertModal);
-    const criticalElement = critical[1] as ReactElement<Parameters<typeof CriticalAlertModal>[0]>;
-    const alertContent = CriticalAlertModal(criticalElement.props);
-    const acknowledge = elements(alertContent, 'Pressable')[0];
-    (acknowledge.props.onPress as () => void)();
-    expect(state.acknowledge).toHaveBeenCalledWith('critical');
-    expect(elements(alertContent, 'Text').some((item) => String(item.props.children).includes('Try again'))).toBe(true);
-    state.alerts = [];
-    const empty = HeaderToolbar(props);
-    const emptyPanel = elements(empty, 'ScrollView')[0].props.children as ReactNode[];
-    const errorOnly = emptyPanel[1] as ReactElement<Parameters<typeof CriticalAlertModal>[0]>;
-    expect(elements(CriticalAlertModal(errorOnly.props), 'Text').some((item) => String(item.props.children).includes('Try again'))).toBe(true);
   });
 
   it.each([

@@ -66,7 +66,7 @@ If Wi-Fi is unavailable at startup, a provisioned device keeps recording and
 reconnects instead of entering the setup hotspot. An external backup supply
 must power the ESP32, sensors, and SD module during an electrical outage.
 Once online, timestamped records are replayed as historical data, without
-creating new alerts or SMS for old conditions; current alert checks are sent
+creating new alerts or push notifications for old conditions; current alert checks are sent
 separately. Each reading has an ID so retrying an accepted upload does not
 insert it twice. Records stay on the card after upload.
 
@@ -87,38 +87,20 @@ power loss; use a stable backup supply and test your module.
 Apply the replay database migration and deploy the API before uploading this
 firmware. Test an offline period, reconnect, inspect pending and uploaded files,
 and verify timestamps and current alerts in HydroSense. Sensor checks may be
-delayed by network or SIM900 operations.
+delayed by network operations.
 
-### SIM900 SMS alerts
+### Android push alerts
 
-The SIM900 uses UART2: ESP32 GPIO 17 (TX) connects to SIM900 RX, and GPIO 18
-(RX) connects to SIM900 TX. The DO sensor remains on UART1, GPIO 16/11. Confirm
-that these GPIOs are available on the specific ESP32-S3 board and that the
-module's serial voltage levels are compatible. Power the SIM900 from a supply
-suited to its transmit-current peaks, connect grounds according to the module
-instructions, and install an active SIM with SMS service and 2G coverage.
-Turn power off before changing wiring.
-
-The backend migration and API must be deployed before SMS can work. Each new
-alert queues one SMS per distinct E.164 phone number belonging to an approved
-user; pending and rejected accounts are excluded. The tank's provisioned
-device sends its own queue. Messages are not queued for historical alerts.
-Phone numbers that are absent or not in international E.164 format are skipped
-and reported in database warnings.
-
-The modem sends one queued message per loop after it registers on the network.
-Its `+CMGS` confirmation means the modem accepted the message, not that the
-recipient received it. Claimed messages are never automatically retried, even
-after a timeout, restart, or lost API response, to avoid duplicate SMS charges.
-Check the `sms_alert_queue` table for pending, claimed, sent, failed, or
-cancelled messages. A claimed message may require manual investigation. An
-account no longer approved or whose number changed is excluded when a pending
-message is claimed.
+The sketch no longer uses a SIM900 or sends SMS. Power off before disconnecting
+the modem. The backend queues Android push alerts for registered devices of
+approved, active users. See the mobile README for the required Expo, Firebase,
+backend and scheduler configuration. Applying the push migration stops queuing
+SMS and cancels pending SMS; an SMS already claimed by older firmware may still
+be sent.
 
 The device must have Wi-Fi and synchronize its clock via NTP for HTTPS
 certificate verification. The configured API certificate root expires in
 January 2028 and must be updated if the API's certificate chain changes.
-The SIM900 can block sensor polling for up to 30 seconds during SMS submission.
 
 ### First startup and provisioning
 
@@ -158,7 +140,7 @@ or configuration fault.
 The API currently requires a numeric DO value. If the DO read fails or is
 non-finite, the sketch skips the reading to avoid false alerts; it also skips
 readings when the temperature sensor is disconnected or a pH value is
-non-finite. SMS polling continues for previously queued alerts.
+non-finite.
 
 ## Firmware configuration
 

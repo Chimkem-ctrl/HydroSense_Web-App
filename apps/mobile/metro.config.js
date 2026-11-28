@@ -5,7 +5,9 @@ const projectRoot = __dirname;
 const workspaceRoot = path.resolve(projectRoot, '../..');
 const config = getDefaultConfig(projectRoot);
 
-config.watchFolders = [workspaceRoot];
+config.watchFolders = workspaceRoot === path.parse(workspaceRoot).root
+  ? ['node_modules', 'packages', path.join('apps', 'web')].map((folder) => path.join(workspaceRoot, folder))
+  : [workspaceRoot];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, 'node_modules'),
   path.resolve(workspaceRoot, 'node_modules'),

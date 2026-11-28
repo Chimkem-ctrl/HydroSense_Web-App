@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { fromByteArray } from 'base64-js';
-import { formatManilaDateTime, formatTankName, getManilaDateString, hatcheryId, tankInHatchery, toCsv, validatePasswordChange } from '@hydrosense/shared';
+import { formatManilaDateTime, getManilaDateString, hatcheryId, tankInHatchery, toCsv, validatePasswordChange } from '@hydrosense/shared';
 import type { Role } from '@hydrosense/shared';
 import { Camera, Check, ClipboardList, Droplets, Eye, EyeOff, FileDown, ListFilter, MapPin, Search, Trash2, UserRound, Users, X } from 'lucide-react-native';
 import { canAccess } from './access';
@@ -158,7 +158,7 @@ export function ProfileScreen() {
     ? allTanks.filter((item) => tankInHatchery(item, hatcheryId(selectedHatchery)))
     : [];
   const hatcheryOptions = hatcheries.map((site) => ({ value: site, label: hatcheryLabel(site) }));
-  const tankOptions = maintenanceTanks.map((item) => ({ value: item.id, label: formatTankName(item.name) }));
+  const tankOptions = maintenanceTanks.map((item) => ({ value: item.id, label: item.name }));
   const displayedAvatar = avatarUrl ?? avatar.data;
   const profileName = value(profile.data?.name ?? user?.name);
   const profileRole = value(profile.data?.role ?? user?.role);
@@ -228,8 +228,10 @@ export function ProfileScreen() {
             <View style={styles.profileColumn}><ProfileRow label="Position" text={value(profile.data?.position)} /></View>
           </View>
           {user?.role !== 'admin' && <ProfileRow label="Hatchery / site" text={profile.data?.site?.trim() ? hatcheryLabel(profile.data.site) : 'Not provided'} />}
-          <ProfileRow label="Phone Number" text={value(profile.data?.phone)} />
-          <ProfileRow label="Email" text={value(profile.data?.email)} />
+          <View style={styles.profilePair}>
+            <View style={[styles.profileColumn, styles.profileEmail]}><ProfileRow label="Email" text={value(profile.data?.email)} /></View>
+            <View style={styles.profileColumn}><ProfileRow label="Phone" text={value(profile.data?.phone)} /></View>
+          </View>
           <ProfileRow label="Address" text={value(profile.data?.address)} />
           {user && profile.data && <ChangePasswordRow userId={user.id} email={profile.data.email} />}
         </Card>
@@ -242,7 +244,10 @@ export function ProfileScreen() {
           <ProfileRow label="Account created" text={profile.data?.createdAt ? `${formatManilaDateTime(profile.data.createdAt)} PHT` : 'Not provided'} />
         </Card>
       </>}
-    <Card title="Alert Notifications"><AlertPreferenceControls /></Card>
+    <Card title="Alert Notifications">
+      <Text style={{ color: colors.muted }}>Approved users receive push alerts on registered Android devices. Notification permission is controlled in your phone settings.</Text>
+      <AlertPreferenceControls />
+    </Card>
     <Card title="Appearance"><AppearanceOptions /></Card>
     <Card title="Device Maintenance">
       {isLoading ? <StateMessage message="Loading selected tank..." loading /> : error ? <><StateMessage message={`Could not load tank: ${error.message}`} /><Button label="Retry" secondary onPress={refetch} /></> : <>
@@ -421,6 +426,7 @@ const createManagementStyles = (colors: Palette) => StyleSheet.create({
   profileAvatarSuccess: { color: colors.normal, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   profilePair: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   profileColumn: { flexGrow: 1, flexShrink: 1, flexBasis: 120, minWidth: 0 },
+  profileEmail: { flexBasis: 190 },
   intro: { color: colors.muted, fontSize: 14, lineHeight: 21 },
   group: { gap: uiScale.spacing[3] },
   site: { color: colors.teal, fontSize: 15, lineHeight: 21, fontWeight: '700' },

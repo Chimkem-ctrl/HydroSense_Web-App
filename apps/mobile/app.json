@@ -19,10 +19,18 @@
     ],
     "android": {
       "package": "com.hydrosense.mobile",
+      "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.RECORD_AUDIO"
       ]
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8522eb93-84c9-4d65-bc6b-5e535cd24fc5"
+      }
+    },
+    "owner": "hydrosense"
   }
 }

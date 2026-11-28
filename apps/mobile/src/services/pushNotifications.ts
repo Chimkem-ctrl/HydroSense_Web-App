@@ -1,0 +1,55 @@
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
+import * as SecureStore from 'expo-secure-store';
+import { registerPushDevice, unregisterPushDevice } from './client';
+
+const TOKEN_KEY = 'hydrosense.mobile.push-token.v1';
+let generation = 0;
+let registration: Promise<void> | null = null;
+let registeredToken: string | null = null;
+
+export async function registerAndroidPush(isActive: () => boolean): Promise<void> {
+  const currentGeneration = generation;
+  await Notifications.setNotificationChannelAsync('alerts', {
+    name: 'Water-quality alerts',
+    importance: Notifications.AndroidImportance.HIGH,
+  });
+  let permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== 'granted') permission = await Notifications.requestPermissionsAsync();
+  if (permission.status !== 'granted') {
+    throw new Error('Allow notifications in phone settings to receive alerts.');
+  }
+  const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+  if (typeof projectId !== 'string' || !projectId.trim()) {
+    throw new Error('Push notifications require a configured Expo project ID and development build.');
+  }
+  const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  const previousToken = await SecureStore.getItemAsync(TOKEN_KEY);
+  if (registration) await registration;
+  if (!isActive() || currentGeneration !== generation) return;
+  const pending = (async () => {
+    await registerPushDevice(token, previousToken ?? undefined);
+    registeredToken = token;
+    await SecureStore.setItemAsync(TOKEN_KEY, token);
+  })();
+  registration = pending;
+  try {
+    await pending;
+  } finally {
+    if (registration === pending) registration = null;
+  }
+}
+
+export async function unregisterAndroidPush(): Promise<void> {
+  generation++;
+  if (registration) {
+    try {
+      await registration;
+    } catch (error) {
+      console.error('Push registration did not finish before sign-out:', error);
+    }
+  }
+  const token = registeredToken ?? await SecureStore.getItemAsync(TOKEN_KEY);
+  if (token) await unregisterPushDevice(token);
+  registeredToken = null;
+}

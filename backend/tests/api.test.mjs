@@ -16,7 +16,7 @@ function setup(role = 'admin', status = 'approved') {
     { id: 'member', first_name: 'John', last_name: 'Smith', email: 'john@example.test', role: 'operator', status: 'approved', site: 'site', active: true, last_active: 'today' },
     { id: 'other-admin', first_name: 'Other', last_name: 'Admin', email: 'other@example.test', role: 'admin', status: 'approved', active: true },
   ];
-  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], sms_alert_queue: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], alert_responses: [], device_statuses: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
+  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], push_devices: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], alert_responses: [], device_statuses: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
   const failures = {};
   const uploads = [];
   const inserts = [];
@@ -45,6 +45,12 @@ function setup(role = 'admin', status = 'approved') {
       return { error: null };
     } } },
     async rpc(name, args) {
+      if (name === 'register_push_device') {
+        if (failures[name]) return { data: null, error: { message: failures[name] } };
+        tables.push_devices = tables.push_devices.filter((item) => item.token !== args.p_token);
+        tables.push_devices.push({ user_id: args.p_user_id, token: args.p_token, active: true });
+        return { data: null, error: null };
+      }
       if (name === 'latest_tank_readings') {
         if (failures.readings) return { data: null, error: { message: failures.readings } };
         const latest = new Map();
@@ -53,10 +59,7 @@ function setup(role = 'admin', status = 'approved') {
         }
         return { data: [...latest.values()], error: null };
       }
-      assert.equal(name, 'claim_alert_sms');
-      const item = tables.sms_alert_queue.find((row) => row.tank_id === args.p_tank_id && row.status === 'pending');
-      if (item) item.status = 'claimed';
-      return { data: item ? [item] : [], error: null };
+      throw new Error(`Unexpected RPC: ${name}`);
     },
     from(table) {
       if (table === 'api_activity_logs') table = 'activity_logs';
@@ -134,6 +137,7 @@ function setup(role = 'admin', status = 'approved') {
       SUPABASE_ANON_KEY: 'anon',
       SITE_URL: 'https://hydrosense.test',
       HARDWARE_INGEST_API_KEY: 'hardware-key',
+      PUSH_DISPATCH_KEY: 'dispatch-key',
     })[name] }, serve: (fn) => { handler = fn; } },
     createClient: (_url, key) => key === 'service' ? db : {
       rpc: async (name, args) => {
@@ -164,6 +168,7 @@ function setup(role = 'admin', status = 'approved') {
       province: { psgcCode: 'province', name: 'Camiguin' }, region: { psgcCode: 'region', name: 'Region X' },
     } : undefined,
     Request, Response, URL, console, crypto: webcrypto, timingSafeEqual, TextEncoder, reportedDeviceFields,
+    dispatchPushAlerts: async () => ({ sending: 0, checking: 0 }),
   };
   runInNewContext(javascript, context);
   return {
@@ -320,27 +325,13 @@ test('historical reading replay does not replace live device telemetry', async (
   assert.deepEqual(device.reportedFields, ['wifiRssi', 'pendingSyncCount']);
 });
 
-test('hardware SMS claims are scoped, single-use, and require the hardware key', async () => {
+test('push dispatch requires its separate dispatcher key', async () => {
   const app = setup();
-  const id = '11111111-1111-4111-8111-111111111111';
-  app.tables.tanks.push({ id: 'tank-a', device_id: 'device-a' }, { id: 'tank-b', device_id: 'device-b' });
-  app.tables.sms_alert_queue.push({ id, tank_id: 'tank-a', status: 'pending', phone: '+639123456789', message: 'Alert' });
-  const claim = (deviceId, key) => app.hardwareRequest('/v1/hardware/sms/claim', { deviceId }, key);
-  const complete = (deviceId, status) => app.hardwareRequest('/v1/hardware/sms/complete', { deviceId, id, status });
-  assert.equal((await claim('device-a', 'wrong')).status, 401);
-  assert.equal((await claim('unknown')).status, 404);
-  assert.equal((await (await claim('device-b')).json()).message, null);
-  assert.equal((await (await claim('device-a')).json()).message.id, id);
-  assert.equal((await (await claim('device-a')).json()).message, null);
-  assert.equal((await complete('device-b', 'sent')).status, 404);
-  assert.equal((await complete('device-a', 'pending')).status, 400);
-  assert.equal((await complete('device-a', 'sent')).status, 200);
-  assert.equal(app.tables.sms_alert_queue[0].status, 'sent');
-  assert.equal((await complete('device-a', 'sent')).status, 404);
-  app.tables.sms_alert_queue[0].status = 'pending';
-  assert.equal((await (await claim('device-a')).json()).message.id, id);
-  assert.equal((await complete('device-a', 'failed')).status, 200);
-  assert.equal((await (await claim('device-a')).json()).message, null);
+  const dispatch = (key) => app.raw(new Request('https://example.test/functions/v1/api/v1/internal/push/dispatch', {
+    method: 'POST', headers: { 'x-push-dispatch-key': key },
+  }));
+  assert.equal((await dispatch('wrong')).status, 401);
+  assert.equal((await dispatch('dispatch-key')).status, 200);
 });
 
 test('signup requests email verification and stores profile metadata for the auth trigger', async () => {
@@ -453,6 +444,17 @@ test('profile endpoint returns the signed-in profile and hatchery details', asyn
   assert.equal(profile.employeeId, 'EMP-1');
   assert.equal(profile.avatarUrl, 'https://storage.example/profile-avatars/actor/avatar');
   assert.equal((await setup('manager', 'pending').request('/v1/profile')).status, 403);
+});
+
+test('push device registration validates tokens and scopes updates to the signed-in user', async () => {
+  const app = setup('manager');
+  const token = 'ExponentPushToken[test-device]';
+  assert.equal((await app.request('/v1/profile/push-device', 'PUT', { token: 'invalid' })).status, 400);
+  assert.equal((await app.request('/v1/profile/push-device', 'PUT', { token })).status, 200);
+  assert.equal(app.tables.push_devices[0].user_id, 'actor');
+  assert.equal((await app.request('/v1/profile/push-device', 'DELETE', { token })).status, 200);
+  assert.equal(app.tables.push_devices[0].active, false);
+  assert.equal((await setup('operator', 'pending').request('/v1/profile/push-device', 'PUT', { token })).status, 403);
 });
 
 test('profile avatar uploads are validated and exposed only through signed links', async () => {

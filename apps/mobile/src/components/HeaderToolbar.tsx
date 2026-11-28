@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { BottomTabHeaderProps } from '@react-navigation/bottom-tabs';
 import { ArrowLeft, Bell, LogOut, MessageCircle, UserRound, Wifi, WifiOff } from 'lucide-react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,7 +14,6 @@ import { getConnectionLabel } from '../services/connectionStatus';
 import { useSession, useTankSelection } from '../state';
 import { Brand } from './ui';
 import { HatcheryPicker } from './HatcheryPicker';
-import { CRITICAL_ACK_NOTE, CriticalAlertModal } from './CriticalAlertModal';
 import { uiScale, useTheme } from '../theme';
 import type { Palette } from '../theme';
 import type { ThemeMode } from '../themePreference';
@@ -38,28 +37,16 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
   const { user, signOut } = useSession();
   const menuColors = { ...colors, ...menuTones[mode] };
   const menuStyles = createStyles(menuColors);
-  const queryClient = useQueryClient();
   const { tankId, isLoading: tanksLoading, error: tanksError, refetch: refetchTanks } = useTankSelection();
   const [headerLayout, setHeaderLayout] = useState({ height: headerTopPadding + headerButtonSize + headerBottomPadding + 1, rowY: headerTopPadding, rowHeight: headerButtonSize });
   const [panel, setPanel] = useState<Panel>(null);
   const [online, setOnline] = useState<boolean | null>(null);
   const [connection, setConnection] = useState(liveClient?.getConnectionState() ?? 'disconnected');
   const alerts = useQuery({ queryKey: ['alerts', 'all'], queryFn: () => api.listAlerts(), enabled: Boolean(user), refetchInterval: 5000 });
-  const acknowledgement = useMutation({
-    mutationFn: (alertId: string) => api.acknowledgeAlert(alertId, { note: CRITICAL_ACK_NOTE, user: user?.name ?? 'Mobile user' }),
-    onSettled: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['alerts'] }),
-        queryClient.invalidateQueries({ queryKey: ['alert-detail'] }),
-        queryClient.invalidateQueries({ queryKey: ['alert-responses'] }),
-      ]);
-    },
-  });
   const pending = useQuery({ queryKey: ['pending-accounts', user?.id], queryFn: listPendingAccounts, enabled: user?.role === 'admin', refetchInterval: 5000 });
   const latestReading = useQuery({ queryKey: ['latest-reading', tankId], queryFn: () => api.getLatestReading(tankId), enabled: Boolean(user && tankId) });
   const [, updateClock] = useState(0);
   const openAlertItems = alerts.data?.filter((item) => item.status === 'open') ?? [];
-  const criticalAlerts = openAlertItems.filter((item) => item.severity === 'critical').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const openAlerts = alerts.data ? openAlertItems.length : undefined;
   const alertCount = openAlerts === undefined ? undefined : openAlerts + (pending.data?.length ?? 0);
 
@@ -110,9 +97,8 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
         </Pressable>}>
           {panel === 'notifications' && <ScrollView style={{ maxHeight: menuMaxHeight }} contentContainerStyle={menuStyles.popoverContent}>
             <Text style={menuStyles.panelTitle}>Notifications</Text>
-            <CriticalAlertModal alerts={criticalAlerts} isPending={acknowledgement.isPending} error={acknowledgement.error} onAcknowledge={(alertId) => acknowledgement.mutate(alertId)} onDismissError={() => acknowledgement.reset()} />
             {pending.data && pending.data.length > 0 && <Pressable accessibilityRole="button" onPress={() => goTo('Users')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: menuColors.teal }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{pending.data.length} pending account {pending.data.length === 1 ? 'request' : 'requests'}</Text><Text style={menuStyles.description}>Review in Users & roles</Text></View></Pressable>}
-            {openAlertItems.filter((item) => item.severity !== 'critical').map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => goTo('Alerts')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: colors.warning }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{formatMeasuredParameterLabel(item.parameter)} {item.severity}</Text><Text style={menuStyles.description}>{item.value} · {item.threshold}</Text></View></Pressable>)}
+            {openAlertItems.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => goTo('Alerts')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: item.severity === 'critical' ? colors.critical : colors.warning }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{formatMeasuredParameterLabel(item.parameter)} {item.severity}</Text><Text style={menuStyles.description}>{item.value} · {item.threshold}</Text></View></Pressable>)}
             {!alertCount && <Text style={menuStyles.description}>No current notifications.</Text>}
             <Pressable accessibilityRole="button" onPress={() => goTo('Alerts')} style={menuStyles.viewAll}><Text style={menuStyles.viewAllText}>View all</Text></Pressable>
           </ScrollView>}

@@ -98,10 +98,79 @@ Most API queries refresh every 30 seconds while active; the alert feed, badge,
 and pending account requests refresh every 5 seconds in the foreground and on
 resume. The badge counts open alerts plus pending requests for admins, matching
 the web; it is not a per-user unread count. There is no notification read-state
-store or background push delivery yet. Set `EXPO_PUBLIC_WS_URL`
+store. Set `EXPO_PUBLIC_WS_URL`
 only if a compatible live WebSocket service is available; the Supabase REST
-function does not itself provide that stream. Notification navigation is wired
-but push-token registration and delivery require backend integration.
+function does not itself provide that stream.
+
+## Android push alerts
+
+Push replaces SIM900 SMS for new water-quality alerts. Each active, approved
+account's registered Android devices receive alerts, regardless of tank.
+Sign in and allow notifications; the app reports registration errors and offers
+a retry. Expo Go and the browser preview do not support this Android remote-push
+setup. A development or production build is required.
+
+Before deploying, configure an Expo/EAS project and its project ID in
+`expo.extra.eas.projectId`, register `com.hydrosense.mobile` in Firebase,
+configure its FCM v1 credentials in EAS, and build and install the Android app.
+Download the Android app's `google-services.json` from Firebase into
+`apps/mobile`; `app.json` references it through `android.googleServicesFile`.
+Follow Expo's push notification and FCM credentials documentation for the
+current setup. Do not put FCM credentials, service-role keys, or dispatcher
+secrets in app configuration or source control.
+
+Apply the push migration and deploy the updated API together. The migration
+stops queuing SMS and cancels pending SMS; older firmware may still send an
+already-claimed SMS. Until the scheduler, push credentials and registered
+devices are ready, alerts remain visible in the app but no push is sent.
+Devices register after sign-in; existing alerts are not replayed.
+
+Set a long random `PUSH_DISPATCH_KEY` as an Edge Function secret. Configure a
+trusted scheduler to POST once per minute to
+`https://<project>.supabase.co/functions/v1/api/v1/internal/push/dispatch`,
+with header `x-push-dispatch-key` containing the same secret and JSON body
+`{}`. The function must be deployed with JWT verification disabled for this
+key-protected internal route; it checks the dispatcher key itself. Keep the
+key in the scheduler's secret storage. Monitor scheduler failures and Edge
+Function logs. The worker claims up to 30 sends and 30 receipt checks per run;
+schedule frequently enough for the expected alert volume.
+
+For example, with Supabase `pg_cron`, `pg_net`, and Vault enabled, create Vault
+secrets named `hydrosense_push_dispatch_url` (the full URL above) and
+`hydrosense_push_dispatch_key` (the same value as the Edge Function secret),
+then schedule this SQL in the Supabase SQL editor:
+
+```sql
+select cron.schedule('hydrosense-push-dispatch', '* * * * *', $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'hydrosense_push_dispatch_url'),
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-push-dispatch-key', (select decrypted_secret from vault.decrypted_secrets where name = 'hydrosense_push_dispatch_key')
+    ),
+    body := '{}'::jsonb
+  );
+$$);
+```
+
+Check scheduled job runs and `net._http_response` as well as function logs;
+an HTTP request being queued by `pg_net` does not mean dispatch succeeded.
+After applying the immediate-dispatch migration, each new alert with eligible
+devices also queues a dispatcher request through `pg_net` using those same
+Vault secrets. The request starts after the alert transaction commits. Keep
+the scheduled job enabled for retries, receipt checks, and recovery if the
+immediate request fails. Missing Vault secrets or a failure to queue the
+request produces a database warning without preventing alert creation.
+Delivery time still depends on Expo, Firebase, and the device.
+
+The worker retries transient submission failures, checks Expo receipts and
+disables unregistered tokens. A `provider_accepted` receipt means the provider
+accepted the message, not that the phone displayed it. Network failures can
+cause duplicate pushes on retry. Revoking a device or switching accounts
+cancels queued alerts when the worker next checks eligibility; a notification
+already submitted cannot be recalled. If sign-out cannot contact the backend,
+the app warns that push could not be disabled; notifications can continue
+until the device is registered again or an administrator disables it.
 
 Operators can access historical logs; validation is available to managers and
 admins. Managers can view approved users in their assigned
