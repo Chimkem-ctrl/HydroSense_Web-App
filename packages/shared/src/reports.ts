@@ -88,7 +88,7 @@ export async function loadAllReadings(
   api: Pick<HydroSenseApi, 'listReadings'>,
   input: { tankId: string; from: string; to: string },
 ): Promise<{ rows: Reading[]; truncated: boolean }> {
-  const pageSize = 2000;
+  const pageSize = 1000;
   const rowCap = 20_000;
   const rows = new Map<string, Reading>();
   let pageTo = input.to;

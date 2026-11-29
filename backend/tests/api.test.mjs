@@ -79,6 +79,7 @@ function setup(role = 'admin', status = 'approved') {
         },
         limit(count) { rows = rows.slice(0, count); return this; },
         eq(field, value) { rows = rows.filter((row) => row[field] === value); return this; },
+        is(field, value) { rows = rows.filter((row) => value === null ? row[field] == null : row[field] === value); return this; },
         in(field, values) { rows = rows.filter((row) => values.includes(row[field])); return this; },
         gte(field, value) { rows = rows.filter((row) => row[field] >= value); return this; },
         lte(field, value) { rows = rows.filter((row) => row[field] <= value); return this; },
@@ -525,8 +526,10 @@ test('hatchery-wide activity is stored and queried for the correct location', as
   assert.equal((await manager.request('/v1/activity-logs', 'POST', { tankId: 'hatchery', hatcheryId: 'camiguin-benoni', kind: 'ENVIRONMENT', type: 'Rainfall' })).status, 403);
   const sagay = await (await app.request('/v1/activity-logs?tank_id=tank')).json();
   const benoni = await (await app.request('/v1/activity-logs?tank_id=benoni-tank')).json();
+  const all = await (await app.request('/v1/activity-logs')).json();
   assert.deepEqual(sagay.map((row) => row.type), ['Power interruption']);
   assert.deepEqual(benoni.map((row) => row.type), ['Rainfall']);
+  assert.deepEqual(all.map((row) => row.type).sort(), ['Power interruption', 'Rainfall']);
   app.tables.readings.push(
     { tank_id: 'tank', timestamp: '2026-01-01T00:00:00Z', temperature: 33, ph: 7 },
     { tank_id: 'benoni-tank', timestamp: '2026-01-01T00:00:00Z', temperature: 33, ph: 7 },
@@ -546,6 +549,45 @@ test('operators cannot read or create calibration records', async () => {
   const app = setup('operator');
   assert.equal((await app.request('/v1/calibrations')).status, 403);
   assert.equal((await app.request('/v1/calibrations', 'POST', {})).status, 403);
+});
+
+test('calibration completion is authorized, persistent, and does not create another schedule', async () => {
+  const id = 'a1111111-1111-1111-1111-111111111111';
+  const path = `/v1/calibrations/${id}/complete`;
+  const record = { id, tank_id: 'tank', parameter: 'ph', standard: '7', before_value: 6.8, after_value: 7, date: '2026-01-01', next_due: '2026-02-01', user_name: 'Technician', completed_at: null, completed_by: null };
+  const manager = setup('manager');
+  manager.tables.calibration_logs.push(record);
+  const response = await manager.request(path, 'POST', { changedBy: 'Imposter' });
+  assert.equal(response.status, 200);
+  const completed = await response.json();
+  assert.equal(completed.completedBy, 'Admin User');
+  assert.ok(completed.completedAt);
+  assert.equal(manager.tables.calibration_logs.length, 1);
+  const listed = await (await manager.request('/v1/calibrations')).json();
+  assert.equal(listed[0].completedAt, completed.completedAt);
+  assert.equal((await manager.request(path, 'POST')).status, 409);
+  assert.equal(manager.tables.calibration_logs[0].completed_at, completed.completedAt);
+  assert.equal((await setup('operator').request(path, 'POST')).status, 403);
+  assert.equal((await setup('admin').request(path, 'POST')).status, 404);
+  assert.equal((await manager.request('/v1/calibrations/not-an-id/complete', 'POST')).status, 400);
+
+  const otherSite = setup('manager');
+  otherSite.tables.calibration_logs.push({ ...record, completed_at: null, completed_by: null });
+  otherSite.tables.tanks[0].site = 'camiguin-benoni';
+  assert.equal((await otherSite.request(path, 'POST')).status, 403);
+  assert.equal(otherSite.tables.calibration_logs[0].completed_at, null);
+  const failed = setup('admin');
+  failed.failures.calibration_logs = 'database unavailable';
+  assert.equal((await failed.request(path, 'POST')).status, 500);
+});
+
+test('calibration creation accepts ordered calendar dates and rejects invalid schedules', async () => {
+  const app = setup('manager');
+  const payload = { tankId: 'tank', parameter: 'ph', standard: '7', before: 7, after: 7, date: '2026-01-01', nextDue: '2026-02-01' };
+  assert.equal((await app.request('/v1/calibrations', 'POST', payload)).status, 201);
+  for (const nextDue of ['2026-01-01', '2025-12-31', '2026-02-30', '2026-02-01T04:00:00.000Z']) {
+    assert.equal((await app.request('/v1/calibrations', 'POST', { ...payload, nextDue })).status, 400);
+  }
 });
 
 test('role restrictions also apply to tank and settings mutations', async () => {

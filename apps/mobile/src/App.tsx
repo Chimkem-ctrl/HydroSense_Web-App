@@ -44,7 +44,7 @@ import { BlurTargetContext, TabBarVisibleContext } from './components/ui';
 import { SplashGate } from './splashScreen';
 import { ChatScreen } from './ChatScreen';
 import { api, liveClient } from './services/client';
-import { registerAndroidPush } from './services/pushNotifications';
+import { onPushRegistered, registerAndroidPush } from './services/pushNotifications';
 import { queryClient, queryPersister } from './services/queryClient';
 import { canAccess } from './access';
 import type { ThemeMode } from './themePreference';
@@ -221,6 +221,7 @@ function AppNavigation() {
   const [pushError, setPushError] = useState('');
   const [pushAttempt, setPushAttempt] = useState(0);
   useEffect(() => NetInfo.addEventListener((state) => setOnline(Boolean(state.isConnected))), []);
+  useEffect(() => onPushRegistered(() => setPushError('')), []);
   useEffect(() => {
     if (!user || Platform.OS !== 'android') { setPushError(''); return; }
     let active = true;

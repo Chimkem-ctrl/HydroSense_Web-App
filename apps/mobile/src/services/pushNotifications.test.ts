@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { eas: { projectId: 'test-project' } } } } }));
 vi.mock('expo-notifications', () => ({
-  AndroidImportance: { HIGH: 4 },
+  AndroidImportance: { HIGH: 4, NONE: 2 },
   getPermissionsAsync: mocks.permission,
   requestPermissionsAsync: mocks.requestPermission,
   setNotificationChannelAsync: mocks.channel,
@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   mocks.permission.mockResolvedValue({ status: 'granted' });
+  mocks.channel.mockResolvedValue({ importance: 4 });
   mocks.token.mockResolvedValue({ data: 'ExpoPushToken[mock]' });
   mocks.getStored.mockResolvedValue(null);
   mocks.saveStored.mockResolvedValue(undefined);
@@ -46,6 +47,36 @@ it('reports denied notification permissions without registering', async () => {
   const { registerAndroidPush } = await import('./pushNotifications');
   await expect(registerAndroidPush(() => true)).rejects.toThrow('Allow notifications');
   expect(mocks.register).not.toHaveBeenCalled();
+});
+
+it('requests permission before registering when it can still be prompted', async () => {
+  mocks.permission.mockResolvedValue({ status: 'undetermined', canAskAgain: true });
+  mocks.requestPermission.mockResolvedValue({ status: 'granted' });
+  const { registerAndroidPush } = await import('./pushNotifications');
+  await registerAndroidPush(() => true);
+  expect(mocks.requestPermission).toHaveBeenCalledOnce();
+  expect(mocks.register).toHaveBeenCalledOnce();
+});
+
+it('requires settings for a permanently denied permission or disabled alert channel', async () => {
+  const { registerAndroidPush, PushSettingsRequiredError } = await import('./pushNotifications');
+  mocks.permission.mockResolvedValue({ status: 'denied', canAskAgain: false });
+  await expect(registerAndroidPush(() => true)).rejects.toBeInstanceOf(PushSettingsRequiredError);
+  expect(mocks.requestPermission).not.toHaveBeenCalled();
+  mocks.channel.mockResolvedValue({ importance: 2 });
+  await expect(registerAndroidPush(() => true)).rejects.toBeInstanceOf(PushSettingsRequiredError);
+  expect(mocks.register).not.toHaveBeenCalled();
+});
+
+it('notifies listeners only after registration succeeds', async () => {
+  const { registerAndroidPush, onPushRegistered } = await import('./pushNotifications');
+  const listener = vi.fn();
+  const unsubscribe = onPushRegistered(listener);
+  await registerAndroidPush(() => true);
+  expect(listener).toHaveBeenCalledOnce();
+  unsubscribe();
+  await registerAndroidPush(() => true);
+  expect(listener).toHaveBeenCalledOnce();
 });
 
 it('waits for an in-flight registration before unregistering at sign-out', async () => {

@@ -44,6 +44,8 @@
 .glass-shell .profile-page .profile-group-main { grid-column: 1 / -1; }
 .glass-shell .profile-page .profile-group-main .profile-details { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
 .glass-shell .profile-page .profile-group-main .profile-details > div:nth-last-child(2):nth-child(odd) { border-bottom: 0; padding-bottom: 0; }
+.glass-shell .profile-page .profile-group-main .profile-details > .profile-contact { grid-column: 1 / -1; }
+.glass-shell .profile-page .profile-group-main .profile-details > .profile-contact:nth-last-child(2) { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
 @media (max-width: 720px) {
   .glass-shell .profile-page .profile-groups, .glass-shell .profile-page .profile-group-main .profile-details { grid-template-columns: 1fr; }
 }
@@ -214,8 +216,8 @@
 .glass-shell .trends-secondary-grid > .card > .card-title, .glass-shell .trends-secondary-grid .trends-section-heading { margin: 0; }
 .glass-shell .trends-secondary-grid .trends-section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .glass-shell .trends-secondary-grid .trends-section-heading p, .glass-shell .trends-secondary-grid .small { margin: 4px 0 0; }
-.glass-shell .trends-secondary-grid > .trends-alert-frequency-card { width: 100%; max-width: 640px; }
-.glass-shell .trends-secondary-grid .trends-alert-frequency-chart { flex: none; height: 200px; }
+.glass-shell .trends-secondary-grid > .trends-alert-frequency-card { width: 100%; }
+.glass-shell .trends-secondary-grid .trends-alert-frequency-chart { flex: none; height: 240px; }
 .glass-shell .trends-secondary-grid .trends-alert-frequency-chart svg { width: 100%; height: 100%; }
 @media (max-width: 760px) { .glass-shell .trends-kpis { grid-template-columns: 1fr; } }
 

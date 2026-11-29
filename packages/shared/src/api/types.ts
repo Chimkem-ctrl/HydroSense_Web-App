@@ -29,7 +29,7 @@ export interface AcknowledgeAlertInput {
   user: string;
 }
 
-export interface CreateCalibrationInput extends Omit<CalibrationLog, 'id'> {}
+export interface CreateCalibrationInput extends Omit<CalibrationLog, 'id' | 'completedAt' | 'completedBy'> {}
 
 export interface SaveReportInput {
   id: string;
@@ -61,6 +61,7 @@ export interface HydroSenseApi {
   listAdvisories(tankId: string): Promise<AdvisoryState[]>;
   listCalibrationLogs(tankId?: string): Promise<CalibrationLog[]>;
   createCalibrationLog(log: CreateCalibrationInput): Promise<CalibrationLog>;
+  completeCalibrationLog(id: string, changedBy: string): Promise<CalibrationLog>;
   listValidationRows(tankId?: string): Promise<ValidationRow[]>;
   getValidationTolerances(): Promise<ValidationTolerance>;
   updateValidationTolerances(tolerances: ValidationTolerance, changedBy: string): Promise<ValidationTolerance>;

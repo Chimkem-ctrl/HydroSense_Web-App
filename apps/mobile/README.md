@@ -107,7 +107,10 @@ function does not itself provide that stream.
 Push replaces SIM900 SMS for new water-quality alerts. Each active, approved
 account's registered Android devices receive alerts, regardless of tank.
 Sign in and allow notifications; the app reports registration errors and offers
-a retry. Expo Go and the browser preview do not support this Android remote-push
+a retry. In My Profile, select Enable push notifications to request permission
+again or open Android settings when notifications or the Water-quality alerts
+channel are disabled. Return to the app after enabling them to register the device.
+Expo Go and the browser preview do not support this Android remote-push
 setup. A development or production build is required.
 
 Before deploying, configure an Expo/EAS project and its project ID in

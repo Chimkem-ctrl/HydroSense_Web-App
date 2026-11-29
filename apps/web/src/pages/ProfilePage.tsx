@@ -12,7 +12,7 @@ import { PageHeading } from '../components/common/PageHeading';
 import { Select } from '../components/common/Select';
 import { EmptyState, ErrorState, LoadingState } from '../components/common/States';
 import { AppearancePanel } from '../components/settings/AppearancePanel';
-import ToggleSwitch from '../components/settings/ToggleSwitch';
+import { Esp32Setup } from '../components/readings/Esp32Setup';
 import '../styles/profile.css';
 
 export default function ProfilePage() {
@@ -21,7 +21,7 @@ export default function ProfilePage() {
   const user = useAuth();
   const tanks = useTanks();
   const site = useProfileSite();
-  const { hatchery, tanks: scopedTanks } = useSelectedTank();
+  const { hatchery, tankId, tanks: scopedTanks } = useSelectedTank();
   const [maintenanceTankId, setMaintenanceTankId] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string>();
   const [avatarLoadError, setAvatarLoadError] = useState<Error | null>(null);
@@ -137,10 +137,10 @@ export default function ProfilePage() {
                   <div><dt>Employee ID</dt><dd>{user.employeeId || 'N/A'}</dd></div>
                   {role !== 'admin' && <div><dt>Hatchery / site</dt><dd>{site.isLoading ? 'Loading...' : site.isError ? <ErrorState error={site.error} onRetry={() => void site.refetch()} /> : site.data?.trim() ? hatcheryLabel(site.data) : 'N/A'}</dd></div>}
                   <div><dt>Position</dt><dd>{user.position || 'N/A'}</dd></div>
-                  <div><dt>Email</dt><dd>{user.email || 'N/A'}</dd></div>
                   <div><dt>Address</dt><dd>{user.address || 'N/A'}</dd></div>
                   <div id="security" className="profile-security"><dt>Change Password</dt><dd><button className="button" type="button" onClick={() => { setShowCurrentPassword(false); setShowNewPassword(false); setShowConfirmPassword(false); setPasswordSuccess(false); setPasswordOpen(true); }}>Change password</button>{passwordSuccess && <p role="status">Password changed successfully.</p>}</dd></div>
-                  <div><dt>Phone</dt><dd>{user.phone || 'N/A'}</dd></div>
+                  <div className="profile-contact"><dt>Phone</dt><dd>{user.phone || 'N/A'}</dd></div>
+                  <div className="profile-contact"><dt>Email</dt><dd>{user.email || 'N/A'}</dd></div>
                 </dl>
               </section>
               <section className="profile-group" aria-labelledby="profile-emergency">
@@ -166,9 +166,6 @@ export default function ProfilePage() {
           <div className="profile-alert-row">
             <p className="small muted">Push alerts are available in the Android app when notifications are enabled.</p>
           </div>
-          <div className="profile-alert-row">
-            <ToggleSwitch id="email-alerts" label="Email alerts" checked={false} onChange={() => {}} disabled />
-          </div>
         </section>
 
         <AppearancePanel />
@@ -193,6 +190,7 @@ export default function ProfilePage() {
           </div>
           </div>
         </section>
+        {user && role !== 'operator' && <Esp32Setup deviceId={scopedTanks.find((tank) => tank.id === tankId)?.deviceId} />}
       </div>
       {passwordOpen && <div className="dialog-backdrop profile-password-backdrop" role="presentation" onMouseDown={(event) => {
         if (event.target === event.currentTarget) closePasswordDialog();

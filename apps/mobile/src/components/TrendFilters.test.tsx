@@ -50,6 +50,20 @@ it('disables the tank filter when no tanks are available', () => {
   expect(buttons[1].props.disabled).not.toBe(true);
 });
 
+it('keeps the export action aligned with the single-line tank trigger when expanded', () => {
+  const props = { tanks: [{ value: 'a', label: 'Tank with a long display name' }], tankId: 'a', onTankChange: vi.fn(), days: 1, onDaysChange: vi.fn(), ...dateProps, action: 'Export' };
+  for (const open of [false, true]) {
+    state.open = open;
+    const root = TrendFilters(props);
+    const row = root.props.children[0];
+    expect(row.props.children[1].props.style.paddingTop).toBe(20);
+    const trigger = elements(root, 'Pressable')[0];
+    expect(trigger.props.style).toEqual(expect.arrayContaining([{ height: 44 }]));
+    const summary = elements(root, 'Text').find((item) => item.props.children === 'Tank with a long display name');
+    expect(summary?.props.numberOfLines).toBe(1);
+  }
+});
+
 it('offers the full cycle and custom dates with Manila date bounds', () => {
   const props = { tanks: [], tankId: '', onTankChange: vi.fn(), days: 0, onDaysChange: vi.fn(), ...dateProps };
   const root = TrendFilters(props);

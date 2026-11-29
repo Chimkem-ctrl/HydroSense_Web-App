@@ -6,7 +6,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({
   values: [] as unknown[], index: 0, queries: [] as Array<{ queryKey: unknown[]; queryFn: () => Promise<unknown> }>,
   role: 'manager' as 'operator' | 'manager' | 'admin', data: {} as Record<string, unknown>, mutate: vi.fn(),
-  writeFile: vi.fn(), share: vi.fn(),
+  writeFile: vi.fn(), share: vi.fn(), openURL: vi.fn(),
 }));
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
@@ -17,7 +17,7 @@ vi.mock('react', async (importOriginal) => ({
   },
 }));
 vi.mock('react-native', () => ({
-  ActivityIndicator: 'ActivityIndicator', Alert: { alert: vi.fn() }, Image: 'Image',
+  ActivityIndicator: 'ActivityIndicator', Alert: { alert: vi.fn() }, Image: 'Image', Linking: { openURL: state.openURL },
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   StyleSheet: { create: (styles: unknown) => styles }, useWindowDimensions: () => ({ height: 600 }),
 }));
@@ -47,7 +47,7 @@ vi.mock('./state', () => ({
     tankId: 'b1',
     tanks: [{ id: 'b1', name: 'Tank 1', site: 'Benoni' }],
     allTanks: [
-      { id: 'b1', name: 'Tank 1', site: 'Benoni' },
+      { id: 'b1', name: 'Tank 1', site: 'Benoni', deviceId: 'HS-001' },
       { id: 'b2', name: 'Tank 2', site: 'Camiguin, Benoni Experimental Station' },
       { id: 's1', name: 'Sagay tank', site: 'Sagay' },
     ],
@@ -77,7 +77,31 @@ function all(node: ReactNode): ReactElement<Props>[] {
   return [node, ...Children.toArray(node.props.children).flatMap(all)];
 }
 
-beforeEach(() => { state.values = []; state.index = 0; state.queries = []; state.role = 'manager'; state.data = {}; state.mutate.mockReset(); state.writeFile.mockReset(); state.share.mockReset(); });
+beforeEach(() => { state.values = []; state.index = 0; state.queries = []; state.role = 'manager'; state.data = {}; state.mutate.mockReset(); state.writeFile.mockReset(); state.share.mockReset(); state.openURL.mockReset(); });
+
+it('places profile phone and email on separate consecutive rows', () => {
+  const card = find(ProfileScreen(), (element) => element.type === 'Card' && element.props.title === 'Contact Details & Assignment');
+  const children = Children.toArray(card?.props.children).filter(isValidElement<Props>);
+  const phoneIndex = children.findIndex((row) => row.props.label === 'Phone');
+  expect(phoneIndex).toBeGreaterThanOrEqual(0);
+  expect(children[phoneIndex + 1].props.label).toBe('Email');
+});
+
+it.each(['operator', 'manager', 'admin'] as const)('shows setup only to authorized profile roles: %s', (role) => {
+  state.role = role;
+  const screen = ProfileScreen();
+  const cards = all(screen).filter((element) => element.type === 'Card');
+  const setup = cards.find((element) => element.props.title === 'ESP32 Setup');
+  if (role === 'operator') {
+    expect(setup).toBeUndefined();
+  } else {
+    expect(cards[cards.length - 1]).toBe(setup);
+    expect(all(setup).some((element) => element.type === 'Text' && String(element.props.children).includes('HS-001'))).toBe(true);
+    state.openURL.mockResolvedValue(undefined);
+    find(setup, (element) => element.props.label === 'Open ESP32 setup page')?.props.onPress?.();
+    expect(state.openURL).toHaveBeenCalledWith('http://192.168.4.1');
+  }
+});
 
 it('returns a defined empty avatar when no profile picture exists', async () => {
   vi.mocked(getProfileAvatarUrl).mockResolvedValueOnce(undefined);

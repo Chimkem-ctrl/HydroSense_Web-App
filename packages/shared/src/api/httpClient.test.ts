@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HttpApiClient } from './httpClient';
+import { MockApiClient } from './mockClient';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -52,6 +53,33 @@ describe('HTTP API authorization errors', () => {
 });
 
 describe('HTTP API list responses', () => {
+  it('normalizes numeric tank display names without changing descriptive names', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify([
+      { id: '1', name: 'TANK 2' }, { id: '2', name: 'Tank 01' }, { id: '3', name: 'Nursery tank' },
+    ]), { status: 200 })));
+    const tanks = await new HttpApiClient('https://example.test').listTanks();
+    expect(tanks.map((tank) => tank.name)).toEqual(['Tank 02', 'Tank 01', 'Nursery tank']);
+  });
+
+  it('completes a mock schedule once without creating another', async () => {
+    const api = new MockApiClient();
+    const before = await api.listCalibrationLogs();
+    const completed = await api.completeCalibrationLog(before[0].id, 'Technician');
+    const after = await api.listCalibrationLogs();
+    expect(completed.completedBy).toBe('Technician');
+    expect(completed.completedAt).toBeTruthy();
+    expect(after).toHaveLength(before.length);
+    expect(after.find((log) => log.id === completed.id)?.completedAt).toBe(completed.completedAt);
+    await expect(api.completeCalibrationLog(completed.id, 'Technician')).rejects.toThrow('already complete');
+    await expect(api.completeCalibrationLog('missing', 'Technician')).rejects.toThrow('not found');
+  });
+
+  it('posts completion to the encoded schedule endpoint', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response('{"id":"calibration"}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    await new HttpApiClient('https://example.test').completeCalibrationLog('a/b', 'ignored');
+    expect(fetchMock).toHaveBeenCalledWith('https://example.test/v1/calibrations/a%2Fb/complete', expect.objectContaining({ method: 'POST' }));
+  });
   it('treats null and empty list payloads as empty collections', async () => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce(new Response('null', { status: 200 }))

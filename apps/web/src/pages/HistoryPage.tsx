@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { MeasuredParameter, Reading } from '@hydrosense/shared';
-import { formatManilaDateTime, getManilaDateString } from '@hydrosense/shared';
+import { formatManilaDateTime, getManilaDateString, isValidManilaDateRange, loadAllReadings } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../app/api';
 import { tierConfig } from '../app/config';
@@ -24,19 +24,19 @@ export default function HistoryPage() {
   const [sortKey, setSortKey] = useState<SortKey>('timestamp');
   const [ascending, setAscending] = useState(false);
   const [page, setPage] = useState(0);
+  const validRange = isValidManilaDateRange(from, to);
   useEffect(() => setPage(0), [tankId]);
   const query = useQuery({
     queryKey: ['history', tankId, from, to, parameter],
-    queryFn: () => api.listReadings({
+    queryFn: () => loadAllReadings(api, {
       tankId,
       from: `${from}T00:00:00+08:00`,
-      to: `${to}T23:59:59+08:00`,
-      ...(parameter !== 'all' && { parameter }),
+      to: `${to}T23:59:59.999+08:00`,
     }),
-    enabled: Boolean(tankId),
+    enabled: Boolean(tankId) && validRange,
   });
   const rows = useMemo(() => {
-    const filtered = (query.data ?? []).filter((row) => parameter === 'all' || Number.isFinite(parameterValue(row, parameter)));
+    const filtered = (query.data?.rows ?? []).filter((row) => parameter === 'all' || Number.isFinite(parameterValue(row, parameter)));
     return filtered.sort((a, b) => {
       const difference = sortKey === 'timestamp'
         ? a.timestamp.localeCompare(b.timestamp)
@@ -75,7 +75,8 @@ export default function HistoryPage() {
         </section>
       </div>
       {query.dataUpdatedAt && Date.now() - query.dataUpdatedAt > 3 * 3_600_000 && <StaleState updatedAt={query.dataUpdatedAt} />}
-      {query.isLoading ? <LoadingState /> : query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : rows.length === 0 ? <EmptyState>No readings match the selected date range and parameter.</EmptyState> : (
+      {query.data?.truncated && <p role="alert">Some readings could not be loaded. Choose a shorter range for complete results.</p>}
+      {!validRange ? <EmptyState>Enter a valid start and end date.</EmptyState> : query.isLoading ? <LoadingState /> : query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : rows.length === 0 ? <EmptyState>No readings match the selected date range and parameter.</EmptyState> : (
         <section className="card">
           <div className="table-wrap">
             <table>

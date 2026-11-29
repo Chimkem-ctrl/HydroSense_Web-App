@@ -102,16 +102,17 @@
 .glass-screen .dash-after-grid { align-self: stretch; }
 .glass-screen .dash-calibration-checklist { display: flex; flex-direction: column; }
 .glass-screen .dash-calibration-checklist .dash-checklist-progress { margin-top: auto; }
-.glass-screen .dash-calibration-table { width: 100%; min-width: 900px; table-layout: fixed; font-size: var(--font-caption); }
+.glass-screen .dash-calibration-table { width: 100%; min-width: 1050px; table-layout: fixed; font-size: var(--font-caption); }
 .glass-screen .dash-calibration-table th,
 .glass-screen .dash-calibration-table td { padding: var(--space-2) var(--space-3); vertical-align: middle; overflow-wrap: anywhere; }
-.glass-screen .dash-calibration-table th:nth-child(1) { width: 12%; }
-.glass-screen .dash-calibration-table th:nth-child(2) { width: 16%; }
+.glass-screen .dash-calibration-table th:nth-child(1) { width: 10%; }
+.glass-screen .dash-calibration-table th:nth-child(2) { width: 15%; }
 .glass-screen .dash-calibration-table th:nth-child(3),
-.glass-screen .dash-calibration-table th:nth-child(4) { width: 11%; }
-.glass-screen .dash-calibration-table th:nth-child(5) { width: 17%; }
-.glass-screen .dash-calibration-table th:nth-child(6) { width: 18%; }
-.glass-screen .dash-calibration-table th:nth-child(7) { width: 15%; }
+.glass-screen .dash-calibration-table th:nth-child(4) { width: 7%; }
+.glass-screen .dash-calibration-table th:nth-child(5) { width: 15%; }
+.glass-screen .dash-calibration-table th:nth-child(6) { width: 16%; }
+.glass-screen .dash-calibration-table th:nth-child(7) { width: 14%; }
+.glass-screen .dash-calibration-table th:nth-child(8) { width: 16%; }
 .glass-screen .dash-calibration-table th:nth-child(5),
 .glass-screen .dash-calibration-table th:nth-child(6),
 .glass-screen .dash-calibration-table td:nth-child(5),
@@ -133,7 +134,7 @@
 .glass-screen .dash-checklist-meter { height: var(--space-2); overflow: hidden; border-radius: var(--radius-control); background: var(--control-border); }
 .glass-screen .dash-checklist-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--meter); }
 .glass-screen .dash-calibration-due-content { min-width: 0; }
-.glass-screen .dash-calibration-due .dash-calibration-table { width: 100%; min-width: 900px; table-layout: fixed; }
+.glass-screen .dash-calibration-due .dash-calibration-table { width: 100%; min-width: 1050px; table-layout: fixed; }
 .glass-screen .dash-calibration-due th,
 .glass-screen .dash-calibration-due td { white-space: nowrap; overflow-wrap: normal; vertical-align: middle; }
 .glass-screen .dash-calibration-due .dash-calibration-table th:nth-child(3),
@@ -141,6 +142,7 @@
 .glass-screen .dash-calibration-due .dash-calibration-table td:nth-child(3),
 .glass-screen .dash-calibration-due .dash-calibration-table td:nth-child(4) { text-align: center; }
 .glass-screen .dash-calibration-due .dash-calibration-table td:nth-child(2) { white-space: normal; overflow-wrap: anywhere; }
+.glass-screen .dash-calibration-due .dash-calibration-table td:nth-child(8) { white-space: normal; overflow-wrap: anywhere; }
 .glass-screen .dash-calibration-empty {
   margin: 0;
   color: var(--text-secondary);

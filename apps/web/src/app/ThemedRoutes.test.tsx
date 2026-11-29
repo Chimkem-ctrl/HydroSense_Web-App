@@ -152,6 +152,7 @@ describe('themed dashboard routes', () => {
       unobserve() {}
       disconnect() {}
     });
+
     signInAs('admin');
     window.history.replaceState({}, '', '/trends');
     render(<App />);
@@ -167,6 +168,26 @@ describe('themed dashboard routes', () => {
       expect(button.textContent).toBe('');
       expect(button.parentElement).toBe(zoomIn.parentElement);
     }
+  });
+
+  it('exposes daily warning and critical counts for the frequency chart', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    signInAs('admin');
+    const now = new Date();
+    vi.spyOn(api, 'listAlerts').mockResolvedValue([
+      { id: 'one', tankId: 'tank', parameter: 'ph', value: 9, threshold: '8', severity: 'warning', status: 'resolved', createdAt: now.toISOString() },
+      { id: 'two', tankId: 'tank', parameter: 'ph', value: 9, threshold: '8', severity: 'critical', status: 'resolved', createdAt: now.toISOString() },
+      { id: 'three', tankId: 'tank', parameter: 'ph', value: 9, threshold: '8', severity: 'critical', status: 'resolved', createdAt: now.toISOString() },
+    ]);
+    window.history.replaceState({}, '', '/trends');
+    render(<App />);
+    const table = await screen.findByRole('table', { name: 'Daily alert frequency' });
+    const row = within(table).getAllByRole('row')[1];
+    expect(within(row).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['1', '2']);
   });
 
   it('navigates historical readings with labelled arrow buttons', async () => {
@@ -185,6 +206,24 @@ describe('themed dashboard routes', () => {
     fireEvent.click(screen.getByRole('combobox', { name: 'Parameter' }));
     fireEvent.click(screen.getByRole('option', { name: 'pH' }));
     expect(screen.getByRole('combobox', { name: 'Parameter' })).toHaveTextContent('pH');
+  });
+
+  it('loads historical readings beyond the server page limit', async () => {
+    const readings = Array.from({ length: 1201 }, (_, index) => ({
+      id: `reading-${index}`, tankId: 'tank-1', timestamp: new Date(Date.now() - index * 1000).toISOString(), temperature: 27, doMgL: 5, ph: 7,
+    }));
+    const list = vi.spyOn(api, 'listReadings').mockImplementation(async (query = {}) => readings
+      .filter((row) => Date.parse(row.timestamp) <= Date.parse(query.to!))
+      .slice(0, Math.min(query.limit ?? 1000, 1000)));
+    window.history.replaceState({}, '', '/history');
+    render(<App />);
+    const summary = await screen.findByRole('region', { name: 'Readings summary' });
+    await waitFor(() => expect(within(summary).getByText('1201')).toBeInTheDocument());
+    expect(list.mock.calls.length).toBeGreaterThan(1);
+    fireEvent.click(screen.getByRole('combobox', { name: 'Parameter' }));
+    fireEvent.click(screen.getByRole('option', { name: 'pH' }));
+    expect(await screen.findByRole('button', { name: 'Sort by pH' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sort by Temperature (°C)' })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -765,7 +804,7 @@ describe('themed dashboard routes', () => {
     expect(within(screen.getByRole('region', { name: 'Device Connection' })).getByText('Online')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Device Connection' })).getByText('-62 dBm')).toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Device Connection' })).getByText('SD unavailable')).toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Recent Alerts' }).compareDocumentPosition(screen.getByRole('region', { name: 'ESP32 Setup' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
   });
 
   it('retains the page heading when no tank is available', async () => {
@@ -863,13 +902,18 @@ describe('themed dashboard routes', () => {
     window.history.replaceState({}, '', '/profile');
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
+    const profileDetails = container.querySelector('.profile-group-main .profile-details')!;
+    const phone = within(profileDetails as HTMLElement).getByText('Phone').parentElement!;
+    expect(phone).toHaveClass('profile-contact');
+    expect(phone.nextElementSibling).toHaveClass('profile-contact');
+    expect(phone.nextElementSibling).toHaveTextContent('Email');
     expect(Array.from(container.querySelectorAll('.profile-layout > section')).map((section) => section.id))
-      .toEqual(['profile', 'alerts', 'appearance', 'device-maintenance']);
+      .toEqual(['profile', 'alerts', 'appearance', 'device-maintenance', ...(role === 'operator' ? [] : ['esp32-setup'])]);
     for (const name of ['Profile', 'Alert Notifications', 'Appearance', 'Device Maintenance']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
     expect(screen.getByText(/Push alerts are available in the Android app/)).toBeInTheDocument();
-    expect(screen.getByRole('switch', { name: 'Email alerts' })).toBeDisabled();
+    expect(screen.queryByText('Email alerts')).not.toBeInTheDocument();
     expect(screen.queryByText(/valid for sms/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Phone on file:/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Email on file:/)).not.toBeInTheDocument();
@@ -972,15 +1016,18 @@ describe('themed dashboard routes', () => {
     expect(window.location.search).toBe('');
   });
 
-  it.each(['operator', 'manager', 'admin'] as const)('does not expose provisioning for %s on profile or tanks', async (role) => {
+  it.each(['operator', 'manager', 'admin'] as const)('limits provisioning on profile for %s and omits it from tanks', async (role) => {
     signInAs(role);
     window.history.replaceState({}, '', '/profile');
     render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
+    if (role === 'operator') expect(screen.queryByRole('region', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
+    else expect(screen.getByRole('link', { name: 'Configure ESP32' })).toHaveAttribute('href', 'http://192.168.4.1');
     expect(screen.queryByLabelText('Tank ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Wi-Fi password')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Tanks & System Health' }));
     await screen.findByRole('heading', { name: 'Tank Overview & System Health', level: 1 });
+    expect(screen.queryByRole('region', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Tank ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Wi-Fi password')).not.toBeInTheDocument();
     expect(screen.queryByText('Active Sessions')).not.toBeInTheDocument();
@@ -1029,6 +1076,44 @@ describe('themed dashboard routes', () => {
     expect(status?.parentElement).toHaveClass('dash-calibration');
     expect(status?.parentElement).not.toBe(form?.parentElement);
     expect(status).toHaveClass('dash-calibration-summary');
+  });
+
+  it('marks an overdue calibration done and removes it from the pending status', async () => {
+    signInAs('manager');
+    const log = { id: 'cal-1', tankId: 'tank', parameter: 'ph' as const, standard: 'Buffer', before: 6.8, after: 7, date: '2020-01-01', nextDue: '2020-02-01', user: 'Technician' };
+    vi.spyOn(api, 'listTanks').mockResolvedValue([{ id: 'tank', name: 'Tank 01', site: 'Sagay', rearingStartDate: '2020-01-01', deviceId: 'device' }]);
+    const list = vi.spyOn(api, 'listCalibrationLogs').mockResolvedValue([log]);
+    const complete = vi.spyOn(api, 'completeCalibrationLog').mockImplementation(async () => {
+      const completed = { ...log, completedAt: '2026-01-01T00:00:00Z', completedBy: 'Technician' };
+      list.mockResolvedValue([completed]);
+      return completed;
+    });
+    window.history.replaceState({}, '', '/calibration');
+    render(<App />);
+    const button = await screen.findByRole('button', { name: /Mark pH due .* done/i });
+    expect(screen.getByText('Overdue')).toBeInTheDocument();
+    fireEvent.click(button);
+    await screen.findByText('Done by Technician');
+    expect(complete).toHaveBeenCalledWith('cal-1', expect.any(String));
+    expect(screen.getByText('No pending calibration schedules')).toBeInTheDocument();
+    expect(screen.queryByText('Overdue')).not.toBeInTheDocument();
+  });
+
+  it('sends calibration dates as calendar dates', async () => {
+    signInAs('manager');
+    vi.spyOn(api, 'listTanks').mockResolvedValue([{ id: 'tank', name: 'Tank 01', site: 'Sagay', rearingStartDate: '2020-01-01', deviceId: 'device' }]);
+    const list = vi.spyOn(api, 'listCalibrationLogs').mockResolvedValue([]);
+    const create = vi.spyOn(api, 'createCalibrationLog').mockResolvedValue({ id: 'new', tankId: 'tank', parameter: 'ph', standard: 'Buffer', before: 6.8, after: 7, date: '2026-01-01', nextDue: '2026-02-01', user: 'Technician' });
+    window.history.replaceState({}, '', '/calibration');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Log Calibration' });
+    await waitFor(() => expect(list).toHaveBeenCalledWith('tank'));
+    fireEvent.change(screen.getByLabelText('Before'), { target: { value: '6.8' } });
+    fireEvent.change(screen.getByLabelText('After'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Calibration date'), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText('Next due'), { target: { value: '2026-02-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save calibration log' }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-01-01', nextDue: '2026-02-01' })));
   });
 
   it('guards the legacy thresholds route from operators', async () => {
@@ -1143,6 +1228,19 @@ describe('themed dashboard routes', () => {
     expect(within(dialog).getByLabelText('Observed impact')).toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Operation' })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Weather / event' })).not.toBeInTheDocument();
+  });
+
+  it('shows activity validation when Save is pressed with incomplete notes', async () => {
+    signInAs('operator');
+    vi.spyOn(authService, 'getProfileSite').mockResolvedValue('Sagay');
+    vi.spyOn(api, 'listTanks').mockResolvedValue([{ id: 'tank', name: 'Tank 01', site: 'Sagay', rearingStartDate: '2026-01-01', deviceId: 'device' }]);
+    window.history.replaceState({}, '', '/entries');
+    render(<App />);
+    await screen.findByTitle('Tank 01 ESP32 connection');
+    fireEvent.click(screen.getByRole('button', { name: 'Log weather / event' }));
+    const dialog = screen.getByRole('dialog', { name: 'Log Weather or Event' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save entry' }));
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Add a short description');
   });
 });
 

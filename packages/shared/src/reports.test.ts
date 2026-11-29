@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildReport, calculateParameterStatistics, generateReportId, loadAllReadings } from './reports';
 import type { ReportData, ReportSpec } from './reports';
+import { isValidManilaDateRange } from './format';
 
 const spec: ReportSpec = {
   tankIds: ['tank-a'],
@@ -30,6 +31,15 @@ const data: ReportData = {
   deviceStatuses: [],
 };
 
+describe('report date ranges', () => {
+  it('accepts valid Manila dates and rejects missing, impossible or reversed dates', () => {
+    expect(isValidManilaDateRange('2024-02-29', '2024-03-01')).toBe(true);
+    expect(isValidManilaDateRange('', '2024-03-01')).toBe(false);
+    expect(isValidManilaDateRange('2026-02-30', '2026-03-01')).toBe(false);
+    expect(isValidManilaDateRange('2026-03-02', '2026-03-01')).toBe(false);
+  });
+});
+
 describe('loadAllReadings', () => {
   it('returns a short first page without requesting another page', async () => {
     const listReadings = vi.fn().mockResolvedValue(data.readings);
@@ -37,21 +47,21 @@ describe('loadAllReadings', () => {
 
     expect(result).toEqual({ rows: data.readings, truncated: false });
     expect(listReadings).toHaveBeenCalledOnce();
-    expect(listReadings).toHaveBeenCalledWith({ tankId: 'tank-a', from: spec.from, to: spec.to, limit: 2000 });
+    expect(listReadings).toHaveBeenCalledWith({ tankId: 'tank-a', from: spec.from, to: spec.to, limit: 1000 });
   });
 
   it('pages backward and deduplicates the inclusive timestamp boundary', async () => {
-    const firstPage = Array.from({ length: 2000 }, (_, index) => ({
+    const firstPage = Array.from({ length: 1000 }, (_, index) => ({
       ...data.readings[0],
       id: `recent-${index}`,
       timestamp: new Date(Date.UTC(2026, 0, 1, 6) - index * 1000).toISOString(),
     }));
     const secondPage = [
       firstPage[firstPage.length - 1],
-      ...Array.from({ length: 1999 }, (_, index) => ({
+      ...Array.from({ length: 999 }, (_, index) => ({
         ...data.readings[0],
         id: `older-${index}`,
-        timestamp: new Date(Date.UTC(2026, 0, 1, 5, 26, 40) - index * 1000).toISOString(),
+        timestamp: new Date(Date.parse(firstPage[firstPage.length - 1].timestamp) - (index + 1) * 1000).toISOString(),
       })),
     ];
     const listReadings = vi.fn()
@@ -61,15 +71,15 @@ describe('loadAllReadings', () => {
 
     const result = await loadAllReadings({ listReadings }, { tankId: 'tank-a', from: spec.from, to: spec.to });
 
-    expect(result.rows).toHaveLength(3999);
-    expect(new Set(result.rows.map((reading) => reading.id)).size).toBe(3999);
+    expect(result.rows).toHaveLength(1999);
+    expect(new Set(result.rows.map((reading) => reading.id)).size).toBe(1999);
     expect(result.truncated).toBe(false);
     expect(listReadings).toHaveBeenCalledTimes(3);
     expect(listReadings.mock.calls[1][0]?.to).toBe(firstPage[firstPage.length - 1].timestamp);
   });
 
   it('stops and marks the result truncated when duplicate timestamps yield no new IDs', async () => {
-    const page = Array.from({ length: 2000 }, (_, index) => ({
+    const page = Array.from({ length: 1000 }, (_, index) => ({
       ...data.readings[0],
       id: `same-time-${index}`,
       timestamp: '2026-01-01T00:00:00.000Z',
@@ -78,7 +88,7 @@ describe('loadAllReadings', () => {
 
     const result = await loadAllReadings({ listReadings }, { tankId: 'tank-a', from: spec.from, to: spec.to });
 
-    expect(result.rows).toHaveLength(2000);
+    expect(result.rows).toHaveLength(1000);
     expect(result.truncated).toBe(true);
     expect(listReadings).toHaveBeenCalledTimes(2);
   });
@@ -87,10 +97,10 @@ describe('loadAllReadings', () => {
     let pageNumber = 0;
     const listReadings = vi.fn().mockImplementation(async () => {
       const currentPage = pageNumber++;
-      return Array.from({ length: 2000 }, (_, index) => ({
+      return Array.from({ length: 1000 }, (_, index) => ({
         ...data.readings[0],
         id: `capped-${currentPage}-${index}`,
-        timestamp: new Date(Date.UTC(2026, 0, 1, 6) - currentPage * 2_000_000 - index * 1000).toISOString(),
+        timestamp: new Date(Date.UTC(2026, 0, 1, 6) - currentPage * 1_000_000 - index * 1000).toISOString(),
       }));
     });
 
@@ -98,7 +108,7 @@ describe('loadAllReadings', () => {
 
     expect(result.rows).toHaveLength(20_000);
     expect(result.truncated).toBe(true);
-    expect(listReadings).toHaveBeenCalledTimes(10);
+    expect(listReadings).toHaveBeenCalledTimes(20);
   });
 });
 

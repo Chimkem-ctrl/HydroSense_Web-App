@@ -112,8 +112,8 @@ January 2028 and must be updated if the API's certificate chain changes.
 6. Open `http://192.168.4.1`, enter the Wi-Fi network, Wi-Fi password, and registered tank device ID, then submit.
 7. The ESP32 saves the values, connects to Wi-Fi, and sends readings to Supabase.
 
-ESP32 Setup is also available on Live Monitor in the web and mobile apps. Both
-open the ESP32's setup page in a browser. The setup connection is unencrypted;
+ESP32 Setup is available at the bottom of My Profile in the web and mobile apps
+for managers and admins. Both open the ESP32's setup page in a browser. The setup connection is unencrypted;
 enter credentials only in a trusted environment, then reconnect the phone or
 computer to its usual network.
 

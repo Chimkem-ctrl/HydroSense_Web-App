@@ -13,6 +13,11 @@ export function formatManilaDateTime(value: string | Date, options?: Intl.DateTi
   }).format(date);
 }
 
+export function formatTankName(name: string): string {
+  const match = /^tank\s+(\d+)$/i.exec(name.trim());
+  return match ? `Tank ${match[1].replace(/^0+(?=\d)/, '').padStart(2, '0')}` : name;
+}
+
 export function getManilaDateString(value = new Date()): string {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Manila',
@@ -26,6 +31,15 @@ export function getManilaDateString(value = new Date()): string {
   const day = part('day');
   if (!year || !month || !day) throw new Error('Unable to format the Asia/Manila date.');
   return `${year}-${month}-${day}`;
+}
+
+export function isValidManilaDateRange(from: string, to: string): boolean {
+  const validDate = (value: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00+08:00`);
+    return Number.isFinite(date.getTime()) && getManilaDateString(date) === value;
+  };
+  return validDate(from) && validDate(to) && from <= to;
 }
 
 export function getRaisingDay(startDate: string, at = new Date()): number {
