@@ -43,6 +43,7 @@ vi.mock('./ui', () => ({ Brand: 'Brand' }));
 vi.mock('./HatcheryPicker', () => ({ HatcheryPicker: 'HatcheryPicker' }));
 
 import { HeaderToolbar } from './HeaderToolbar';
+import { CriticalAlertModal } from './CriticalAlertModal';
 import type { BottomTabHeaderProps } from '@react-navigation/bottom-tabs';
 
 function elements(node: ReactNode, type: string): ReactElement<Record<string, unknown>>[] {
@@ -84,6 +85,12 @@ beforeEach(() => {
 });
 
 describe('account profile controls', () => {
+  it('places the critical alert banner in the header', () => {
+    const root = HeaderToolbar(props);
+    const children = Children.toArray(root.props.children).filter(isValidElement);
+    expect(children[children.length - 1].type).toBe(CriticalAlertModal);
+  });
+
   it('returns secondary pages to More without showing back on main tabs', () => {
     expect(elements(HeaderToolbar(props), 'Pressable').some((item) => item.props.accessibilityLabel === 'Back to More')).toBe(false);
     const root = HeaderToolbar({ ...props, route: { ...props.route, name: 'Reports' } });
