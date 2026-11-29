@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Save } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatManilaDateTime, formatMeasuredParameterLabel, getManilaDateString } from '@hydrosense/shared';
+import { formatManilaDateTime, formatMeasuredParameterLabel, getManilaDateString, isValidManilaDateRange } from '@hydrosense/shared';
 import type { CalibrationLog } from '@hydrosense/shared';
 import { api } from '../app/api';
 import { useRole } from '../app/auth/RoleContext';
@@ -39,9 +39,9 @@ export default function CalibrationPage() {
       standard: standard.trim(),
       before: Number(before),
       after: Number(after),
-      date: new Date(`${date}T12:00:00+08:00`).toISOString(),
+      date,
       user: userName,
-      nextDue: new Date(`${nextDue}T12:00:00+08:00`).toISOString(),
+      nextDue,
     }),
     onSuccess: async () => {
       setBefore('');
@@ -51,11 +51,17 @@ export default function CalibrationPage() {
       await queryClient.invalidateQueries({ queryKey: ['audit-logs'] });
     },
   });
+  const completion = useMutation({
+    mutationFn: (id: string) => api.completeCalibrationLog(id, userName),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['calibrations'] });
+    },
+  });
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!tankId || !standard.trim() || !Number.isFinite(Number(before)) || !Number.isFinite(Number(after)) ||
-        !before || !after || !date || !nextDue || new Date(`${nextDue}T00:00:00`) <= new Date(`${date}T00:00:00`)) {
+        !before || !after || !isValidManilaDateRange(date, nextDue) || nextDue <= date) {
       setError('Enter a calibration standard, valid before/after readings, and a due date after the calibration date.');
       return;
     }
@@ -63,12 +69,12 @@ export default function CalibrationPage() {
     mutation.mutate();
   }
 
-  const calibrationRecords = query.data ?? [];
-  const now = Date.now();
+  const calibrationRecords = (query.data ?? []).filter((log) => !log.completedAt);
+  const today = getManilaDateString();
   const soonestDue = calibrationRecords.reduce<CalibrationLog | null>((soonest, log) => (
     !soonest || new Date(log.nextDue).getTime() < new Date(soonest.nextDue).getTime() ? log : soonest
   ), null);
-  const hasOverdueCalibration = calibrationRecords.some((log) => new Date(log.nextDue).getTime() < now);
+  const hasOverdueCalibration = calibrationRecords.some((log) => getManilaDateString(new Date(log.nextDue)) < today);
   const soonestDueDate = soonestDue ? getManilaDateString(new Date(soonestDue.nextDue)) : null;
   const daysUntilDue = soonestDueDate
     ? Math.round((Date.parse(`${soonestDueDate}T00:00:00Z`) - Date.parse(`${getManilaDateString()}T00:00:00Z`)) / 86_400_000)
@@ -109,11 +115,13 @@ export default function CalibrationPage() {
                 <h2 className="card-title">Calibration Due Dates</h2>
                 <p className="small muted dash-subtitle">Review scheduled calibration dates and overdue records.</p>
               </header>
+              {completion.isError && <ErrorState error={completion.error} />}
+              {completion.isSuccess && <p role="status">Calibration schedule marked done.</p>}
               <div className="dash-calibration-due-content">
                 {query.isLoading ? <LoadingState /> : query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : !query.data?.length ? <p className="dash-calibration-empty" role="status">No calibration records are available.</p> : (
-                  <div className="table-wrap"><table className="dash-calibration-table"><thead><tr><th scope="col">Parameter</th><th scope="col">Standard</th><th className="table-numeric" scope="col">Before</th><th className="table-numeric" scope="col">After</th><th scope="col">Date (PHT)</th><th scope="col">Next due</th><th scope="col">Technician</th></tr></thead><tbody>
+                  <div className="table-wrap"><table className="dash-calibration-table"><thead><tr><th scope="col">Parameter</th><th scope="col">Standard</th><th className="table-numeric" scope="col">Before</th><th className="table-numeric" scope="col">After</th><th scope="col">Date (PHT)</th><th scope="col">Next due</th><th scope="col">Technician</th><th scope="col">Status</th></tr></thead><tbody>
                     {query.data.map((log) => {
-                      const overdue = new Date(log.nextDue).getTime() < now;
+                      const overdue = !log.completedAt && getManilaDateString(new Date(log.nextDue)) < today;
                       return <tr key={log.id}>
                         <td>{formatMeasuredParameterLabel(log.parameter)}</td>
                         <td>{log.standard}</td>
@@ -122,6 +130,7 @@ export default function CalibrationPage() {
                         <td>{formatManilaDateTime(log.date)}</td>
                         <td className={overdue ? 'row-overdue' : ''}>{formatManilaDateTime(log.nextDue)}{overdue ? ' · OVERDUE' : ''}</td>
                         <td>{log.user}</td>
+                        <td>{log.completedAt ? `Done${log.completedBy ? ` by ${log.completedBy}` : ''}` : <button type="button" className="button button-soft-action" disabled={completion.isPending} aria-label={`Mark ${formatMeasuredParameterLabel(log.parameter)} due ${formatManilaDateTime(log.nextDue)} done`} onClick={() => completion.mutate(log.id)}>Mark done</button>}</td>
                       </tr>;
                     })}
                   </tbody></table></div>
@@ -142,7 +151,7 @@ export default function CalibrationPage() {
                 </strong>
                 {soonestDue && !hasOverdueCalibration && <span className="dash-stat-unit">days</span>}
               </div>
-              <p className="small muted dash-stat-caption">{soonestDueDate ? `Next due ${soonestDueDate}` : 'No calibration logged yet'}</p>
+              <p className="small muted dash-stat-caption">{soonestDueDate ? `Next due ${soonestDueDate}` : 'No pending calibration schedules'}</p>
             </div>
           </section>
           <div className="dash-after-grid stack">

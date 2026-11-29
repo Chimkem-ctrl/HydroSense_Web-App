@@ -70,6 +70,7 @@
 [data-theme='dark'] .glass-shell .profile-page .profile-security .button, [data-theme='dark'] .glass-shell .profile-password-dialog .profile-password-submit { border-color: #d17777; background: #552b2d; color: #ffe2e2; }
 [data-theme='dark'] .glass-shell .profile-page .profile-security .button:hover:not(:disabled), [data-theme='dark'] .glass-shell .profile-password-dialog .profile-password-submit:hover:not(:disabled) { background: #693639; }
 .profile-page #device-maintenance { grid-column: 1 / -1; }
+.profile-page #esp32-setup { grid-column: 1 / -1; }
 .profile-page .profile-maintenance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; gap: 16px; }
 .profile-page .profile-maintenance-fields .profile-actions { display: flex; flex-wrap: wrap; align-self: end; align-items: center; }
 .profile-page .profile-maintenance-fields .profile-actions .button { flex: 1 1 0; width: auto; height: 44px; min-height: 44px; }

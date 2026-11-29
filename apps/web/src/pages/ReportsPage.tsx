@@ -1,7 +1,7 @@
 import { ChevronDown, FileDown, Printer } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { activityHatcheryName, activityInHatchery, buildReport, can, formatManilaDateTime, generateReportId, formatMeasuredParameterLabel, getManilaDateString, loadAllReadings, tankInHatchery, toCsv } from '@hydrosense/shared';
+import { activityHatcheryName, activityInHatchery, buildReport, can, formatManilaDateTime, generateReportId, formatMeasuredParameterLabel, getManilaDateString, isValidManilaDateRange, loadAllReadings, tankInHatchery, toCsv } from '@hydrosense/shared';
 import type { ReportData, ReportModel, ReportSection } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { tierConfig } from '../app/config';
@@ -46,7 +46,8 @@ const reportRangeDateFormatter = new Intl.DateTimeFormat('en-PH', {
 });
 
 function formatReportRangeDate(date: string) {
-  return reportRangeDateFormatter.format(new Date(`${date}T12:00:00+08:00`));
+  const value = new Date(`${date}T12:00:00+08:00`);
+  return Number.isFinite(value.getTime()) ? reportRangeDateFormatter.format(value) : '—';
 }
 
 function formatThresholdRange(min?: number, max?: number) {
@@ -78,6 +79,7 @@ export default function ReportsPage() {
   const [filterPosition, setFilterPosition] = useState<FilterPopoverPosition | null>(null);
   const [from, setFrom] = useState(() => getManilaDateString(new Date(Date.now() - 7 * 86_400_000)));
   const [to, setTo] = useState(() => getManilaDateString());
+  const validRange = isValidManilaDateRange(from, to);
   const minimumDate = getManilaDateString(new Date(Date.now() - Math.max(0, tierConfig.retentionDays - 1) * 86_400_000));
   const maximumDate = getManilaDateString();
   const [sections, setSections] = useState<ReportSection[]>(() => reportSections.filter(({ value }) => (value !== 'validation' || canViewValidation) && (value !== 'calibration' || canViewCalibration)).map(({ value }) => value));
@@ -149,6 +151,7 @@ export default function ReportsPage() {
   }, [filtersOpen]);
   const dataQuery = useQuery({
     queryKey: ['report-data', role, hatchery, from, to],
+    enabled: validRange,
     staleTime: 60_000,
     queryFn: async (): Promise<ReportData & { truncated: boolean }> => {
       const tanks = (await api.listTanks()).filter((tank) => tankInHatchery(tank, hatchery));
@@ -225,7 +228,7 @@ export default function ReportsPage() {
   }, [filtersOpen, dataQuery.data]);
   const reportId = useMemo(() => generateReportId(), [from, hatchery, role, sections, selectedTankIds, tankId, to, userName]);
   const model = useMemo(() => {
-    if (!dataQuery.data) return null;
+    if (!validRange || !dataQuery.data) return null;
     const availableTanks = dataQuery.data.tanks.filter((tank) => tankInHatchery(tank, hatchery));
     const selected = selectedTankIds.filter((id) => availableTanks.some((tank) => tank.id === id));
     const ids = selected.length ? selected : availableTanks.some((tank) => tank.id === tankId) ? [tankId] : availableTanks[0] ? [availableTanks[0].id] : [];
@@ -243,7 +246,7 @@ export default function ReportsPage() {
       format: 'pdf',
       generatedBy: { name: userName, role },
     }, siteData, undefined, reportId);
-  }, [dataQuery.data, from, hatchery, reportId, role, sections, selectedTankIds, tankId, to, userName]);
+  }, [dataQuery.data, from, hatchery, reportId, role, sections, selectedTankIds, tankId, to, userName, validRange]);
   const rows = useMemo((): unknown[][] => {
     if (!model) return [];
     const site = (id: string) => model.tanks.find((tank) => tank.id === id)?.site ?? '';
@@ -342,7 +345,7 @@ export default function ReportsPage() {
             <h2 id="report-preview-title" className="card-title">Report Preview</h2>
             {canExport && model && <button className="button button-primary button-soft-action" type="button" onClick={() => { saveReportMetadata(model, 'pdf'); window.print(); }}><Printer size={18} aria-hidden="true" />Print / Save PDF</button>}
           </div>
-          {dataQuery.isLoading || dataQuery.isFetching ? <LoadingState label="Preparing report..." /> : dataQuery.isError ? <ErrorState error={dataQuery.error} onRetry={() => void dataQuery.refetch()} /> : !model ? <EmptyState>No tanks are available for the selected hatchery.</EmptyState> : (
+          {!validRange ? <EmptyState>Enter a valid start and end date.</EmptyState> : dataQuery.isLoading || dataQuery.isFetching ? <LoadingState label="Preparing report..." /> : dataQuery.isError ? <ErrorState error={dataQuery.error} onRetry={() => void dataQuery.refetch()} /> : !model ? <EmptyState>No tanks are available for the selected hatchery.</EmptyState> : (
             <div className="dash-report-body">
               <header className="report-print-only report-print-header">
                 <div className="report-print-brand">HydroSense</div>

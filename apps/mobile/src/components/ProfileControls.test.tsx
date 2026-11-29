@@ -1,8 +1,36 @@
 import { Children, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('react-native', () => ({ Switch: 'Switch', Text: 'Text', View: 'View' }));
+const state = vi.hoisted(() => ({
+  values: [] as unknown[], index: 0, effectStarted: false,
+  appStateListener: null as null | ((status: string) => void),
+  platform: 'android', openSettings: vi.fn(), permission: vi.fn(), register: vi.fn(),
+  SettingsError: class PushSettingsRequiredError extends Error {
+    constructor() { super('Enable notifications and Water-quality alerts in phone settings.'); }
+  },
+}));
+vi.mock('react', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react')>(),
+  useState: (initial: unknown) => {
+    const index = state.index++;
+    if (!(index in state.values)) state.values[index] = initial;
+    return [state.values[index], (value: unknown) => { state.values[index] = value; }];
+  },
+  useRef: (initial: unknown) => {
+    const index = state.index++;
+    if (!(index in state.values)) state.values[index] = { current: initial };
+    return state.values[index];
+  },
+  useEffect: (effect: () => void) => { if (!state.effectStarted) { state.effectStarted = true; effect(); } },
+}));
+vi.mock('react-native', () => ({
+  Text: 'Text', Platform: { get OS() { return state.platform; } },
+  Linking: { openSettings: state.openSettings },
+  AppState: { addEventListener: (_event: string, listener: (status: string) => void) => { state.appStateListener = listener; return { remove: vi.fn() }; } },
+}));
+vi.mock('expo-notifications', () => ({ getPermissionsAsync: state.permission }));
+vi.mock('../services/pushNotifications', () => ({ registerAndroidPush: state.register, PushSettingsRequiredError: state.SettingsError }));
 vi.mock('lucide-react-native', () => ({ RotateCcw: 'RotateCcw' }));
 vi.mock('../theme', () => ({ useTheme: () => ({ colors: { ink: '#000', muted: '#777', border: '#c4d2e8' } }) }));
 vi.mock('./ui', () => ({ Button: 'Button' }));
@@ -17,19 +45,56 @@ function elements(node: ReactNode, type: string): ReactElement<Record<string, un
   ];
 }
 
-describe('profile placeholder controls', () => {
-  it('shows disabled notification switches', () => {
-    const controls = AlertPreferenceControls();
-    const switches = elements(controls, 'Switch');
-    expect(switches.map((item) => item.props.accessibilityLabel)).toEqual(['Email alerts']);
-    expect(switches.every((item) => item.props.disabled === true && item.props.value === false)).toBe(true);
-    const wrappers = elements(controls, 'View').filter((item) => {
-      const style = item.props.style;
-      return typeof style === 'object' && style !== null && 'borderColor' in style && style.borderColor === '#c4d2e880';
-    });
-    expect(wrappers).toHaveLength(0);
-    expect(elements(controls, 'Text').map((item) => item.props.children)).not.toContain('Phone on file:');
-    expect(elements(controls, 'Text').map((item) => item.props.children)).not.toContain('Email on file:');
+beforeEach(() => {
+  state.values = []; state.index = 0; state.effectStarted = false; state.appStateListener = null; state.platform = 'android';
+  state.openSettings.mockReset().mockResolvedValue(undefined);
+  state.permission.mockReset().mockResolvedValue({ status: 'granted' });
+  state.register.mockReset().mockResolvedValue(undefined);
+});
+
+describe('profile controls', () => {
+  it('registers push notifications when the button is pressed', async () => {
+    let controls = AlertPreferenceControls();
+    const button = elements(controls, 'Button')[0];
+    expect(button.props.label).toBe('Enable push notifications');
+    (button.props.onPress as () => void)();
+    await vi.waitFor(() => expect(state.register).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(state.values[1]).toBe('Push notifications are enabled for this device.'));
+    state.index = 0;
+    controls = AlertPreferenceControls();
+    expect(elements(controls, 'Text')[0].props.children).toBe('Push notifications are enabled for this device.');
+  });
+
+  it('opens settings when required and registers after permission is enabled', async () => {
+    state.register.mockRejectedValueOnce(new state.SettingsError());
+    const button = elements(AlertPreferenceControls(), 'Button')[0];
+    (button.props.onPress as () => void)();
+    await vi.waitFor(() => expect(state.openSettings).toHaveBeenCalledOnce());
+    state.appStateListener?.('active');
+    await vi.waitFor(() => expect(state.register).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(state.values[1]).toBe('Push notifications are enabled for this device.'));
+  });
+
+  it('does not report success when permission remains disabled after settings', async () => {
+    state.register.mockRejectedValueOnce(new state.SettingsError());
+    state.permission.mockResolvedValueOnce({ status: 'denied' });
+    (elements(AlertPreferenceControls(), 'Button')[0].props.onPress as () => void)();
+    await vi.waitFor(() => expect(state.openSettings).toHaveBeenCalledOnce());
+    state.appStateListener?.('active');
+    await vi.waitFor(() => expect(state.values[1]).toBe('Enable notifications and Water-quality alerts in phone settings.'));
+    expect(state.register).toHaveBeenCalledOnce();
+  });
+
+  it('reports settings and registration failures', async () => {
+    state.register.mockRejectedValueOnce(new state.SettingsError());
+    state.openSettings.mockRejectedValueOnce(new Error('Unavailable'));
+    (elements(AlertPreferenceControls(), 'Button')[0].props.onPress as () => void)();
+    await vi.waitFor(() => expect(state.values[1]).toBe('Could not open phone settings: Unavailable'));
+  });
+
+  it('does not offer Android push on other platforms', () => {
+    state.platform = 'ios';
+    expect(AlertPreferenceControls()).toBeNull();
   });
 
   it.each([

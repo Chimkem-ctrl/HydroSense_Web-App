@@ -128,6 +128,8 @@ export interface CalibrationLog {
   date: string;
   user: string;
   nextDue: string;
+  completedAt?: string | null;
+  completedBy?: string | null;
 }
 
 export interface ValidationRow {

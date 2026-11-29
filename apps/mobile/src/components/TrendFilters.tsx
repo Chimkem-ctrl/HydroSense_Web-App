@@ -28,8 +28,8 @@ export function TrendFilters({ tanks, tankId, onTankChange, days, onDaysChange, 
 
   return <View style={{ gap: uiScale.spacing[2] }}>
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: uiScale.spacing[2] }}>
-      <FilterDropdown label="Tank" summary={tanks.find((tank) => tank.value === tankId)?.label ?? 'None available'} icon={<Droplets size={14} color={colors.teal} />} expanded={open} onToggle={() => setOpen(!open)} options={tanks} value={tankId} onChange={(value) => { onTankChange(value); setOpen(false); }} />
-      {action}
+      <FilterDropdown label="Tank" summary={tanks.find((tank) => tank.value === tankId)?.label ?? 'None available'} icon={<Droplets size={14} color={colors.teal} />} labelStyle={{ lineHeight: 16 }} triggerStyle={{ height: 44 }} singleLine expanded={open} onToggle={() => setOpen(!open)} options={tanks} value={tankId} onChange={(value) => { onTankChange(value); setOpen(false); }} />
+      {action && <View style={{ paddingTop: 16 + uiScale.spacing[1], flexShrink: 0 }}>{action}</View>}
     </View>
     <View accessibilityLabel="Trend range" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>
       {ranges.map((range) => <Pressable key={range.value} accessibilityRole="button" accessibilityLabel={range.value === 21 ? 'Full cycle (21 days)' : range.label} accessibilityState={{ selected: days === range.value }} onPress={() => onDaysChange(range.value)} style={{ minHeight: 40, flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: uiScale.spacing[2], borderWidth: 1, borderColor: days === range.value ? colors.teal : colors.border, borderRadius: uiScale.radius.control, backgroundColor: days === range.value ? colors.selected : colors.surface }}>

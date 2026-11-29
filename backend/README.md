@@ -300,7 +300,8 @@ Acknowledgement/resolution body:
 |---|---|---|---|
 | `GET`, `PUT` | `/v1/settings/thresholds` | Read: approved; Write: manager/admin | Threshold settings |
 | `GET`, `PUT` | `/v1/settings/advisory-rules` | Read: approved; Write: manager/admin | Advisory settings |
-| `GET`, `POST` | `/v1/calibrations?tank_id=` | Approved account | List or create calibration records |
+| `GET`, `POST` | `/v1/calibrations?tank_id=` | Manager/admin | List or create calibration records |
+| `POST` | `/v1/calibrations/:id/complete` | Manager/admin | Mark a due schedule done; managers are restricted to their hatchery. No new schedule is created. |
 | `GET`, `PUT` | `/v1/validation/tolerances` | Read: approved; Write: manager/admin | Validation tolerances |
 
 New databases start with temperature 26–32 °C, dissolved oxygen 4–8 mg/L,

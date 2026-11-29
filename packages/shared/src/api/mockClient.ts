@@ -4,6 +4,7 @@ import { DEFAULT_ADVISORY_RULES, getAmmoniaAdvisory, getSalinityAdvisory } from 
 import { isValidMeasurement } from '../rules/reading';
 import { activityInHatchery, hatcheryId } from '../hatcheries';
 import { DEFAULT_VALIDATION_TOLERANCES } from '../validation';
+import { formatTankName } from '../format';
 import {
   mockAdvisoryStates,
   mockAlertResponses,
@@ -40,7 +41,7 @@ export class MockApiClient implements HydroSenseApi {
   private reports: SaveReportInput[] = [];
   private auditSequence = 0;
 
-  async listTanks() { return clone(this.tanks); }
+  async listTanks() { return clone(this.tanks.map((tank) => ({ ...tank, name: formatTankName(tank.name) }))); }
   async createTank(input: Omit<Tank, 'id'>, changedBy: string) {
     if (!input.name.trim() || !input.site.trim() || !input.deviceId.trim() || Number.isNaN(Date.parse(`${input.rearingStartDate}T00:00:00+08:00`))) {
       throw new Error('Tank name, site, rearing date and hardware ID are required.');
@@ -73,7 +74,7 @@ export class MockApiClient implements HydroSenseApi {
       getAmmoniaAdvisory({ temperatureC: 30, ph: 7.2, feedingLoad: 'usual' }, this.advisorySettings, timestamp),
     ];
     this.recordAudit(changedBy, 'Tank registered', `${tank.name} · hardware ${tank.deviceId}`);
-    return clone(tank);
+    return clone({ ...tank, name: formatTankName(tank.name) });
   }
   async deleteTank(tankId: string, changedBy: string) {
     if (this.tanks.length <= 1) throw new Error('At least one tank must remain registered.');
@@ -267,6 +268,15 @@ export class MockApiClient implements HydroSenseApi {
     this.calibrations.unshift(created);
     this.recordAudit(created.user, 'Calibration recorded', `${created.parameter.toUpperCase()} · ${created.tankId}`);
     return clone(created);
+  }
+  async completeCalibrationLog(id: string, changedBy: string) {
+    const log = this.calibrations.find((item) => item.id === id);
+    if (!log) throw new Error('Calibration schedule not found.');
+    if (log.completedAt) throw new Error('Calibration schedule is already complete.');
+    log.completedAt = new Date().toISOString();
+    log.completedBy = changedBy;
+    this.recordAudit(changedBy, 'Calibration schedule completed', id);
+    return clone(log);
   }
   async listValidationRows() { return clone(mockValidationRows); }
   async getValidationTolerances() { return clone(this.tolerances); }

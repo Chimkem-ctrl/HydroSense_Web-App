@@ -7,16 +7,31 @@ const TOKEN_KEY = 'hydrosense.mobile.push-token.v1';
 let generation = 0;
 let registration: Promise<void> | null = null;
 let registeredToken: string | null = null;
+const registrationListeners = new Set<() => void>();
+
+export class PushSettingsRequiredError extends Error {
+  constructor() {
+    super('Enable notifications and Water-quality alerts in phone settings.');
+  }
+}
+
+export function onPushRegistered(listener: () => void): () => void {
+  registrationListeners.add(listener);
+  return () => { registrationListeners.delete(listener); };
+}
 
 export async function registerAndroidPush(isActive: () => boolean): Promise<void> {
   const currentGeneration = generation;
-  await Notifications.setNotificationChannelAsync('alerts', {
+  const channel = await Notifications.setNotificationChannelAsync('alerts', {
     name: 'Water-quality alerts',
     importance: Notifications.AndroidImportance.HIGH,
   });
+  if (channel && channel.importance === Notifications.AndroidImportance.NONE) throw new PushSettingsRequiredError();
   let permission = await Notifications.getPermissionsAsync();
+  if (permission.status !== 'granted' && permission.canAskAgain === false) throw new PushSettingsRequiredError();
   if (permission.status !== 'granted') permission = await Notifications.requestPermissionsAsync();
   if (permission.status !== 'granted') {
+    if (permission.canAskAgain === false) throw new PushSettingsRequiredError();
     throw new Error('Allow notifications in phone settings to receive alerts.');
   }
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
@@ -31,6 +46,7 @@ export async function registerAndroidPush(isActive: () => boolean): Promise<void
     await registerPushDevice(token, previousToken ?? undefined);
     registeredToken = token;
     await SecureStore.setItemAsync(TOKEN_KEY, token);
+    if (isActive() && currentGeneration === generation) registrationListeners.forEach((listener) => listener());
   })();
   registration = pending;
   try {

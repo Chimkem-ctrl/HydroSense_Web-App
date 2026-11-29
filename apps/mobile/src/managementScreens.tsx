@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { Dialog } from 'react-native-paper';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as ImageManipulator from 'expo-image-manipulator';
@@ -138,6 +138,7 @@ export function ProfileScreen() {
   const [expandedMaintenanceFilter, setExpandedMaintenanceFilter] = useState<'hatchery' | 'tank' | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string>();
   const [avatarPickerError, setAvatarPickerError] = useState('');
+  const [setupError, setSetupError] = useState('');
   const avatar = useQuery({
     queryKey: ['profile-avatar', user?.id],
     queryFn: async () => (await getProfileAvatarUrl()) ?? null,
@@ -159,6 +160,7 @@ export function ProfileScreen() {
     : [];
   const hatcheryOptions = hatcheries.map((site) => ({ value: site, label: hatcheryLabel(site) }));
   const tankOptions = maintenanceTanks.map((item) => ({ value: item.id, label: item.name }));
+  const selectedDeviceId = allTanks.find((tank) => tank.id === tankId)?.deviceId;
   const displayedAvatar = avatarUrl ?? avatar.data;
   const profileName = value(profile.data?.name ?? user?.name);
   const profileRole = value(profile.data?.role ?? user?.role);
@@ -228,10 +230,8 @@ export function ProfileScreen() {
             <View style={styles.profileColumn}><ProfileRow label="Position" text={value(profile.data?.position)} /></View>
           </View>
           {user?.role !== 'admin' && <ProfileRow label="Hatchery / site" text={profile.data?.site?.trim() ? hatcheryLabel(profile.data.site) : 'Not provided'} />}
-          <View style={styles.profilePair}>
-            <View style={[styles.profileColumn, styles.profileEmail]}><ProfileRow label="Email" text={value(profile.data?.email)} /></View>
-            <View style={styles.profileColumn}><ProfileRow label="Phone" text={value(profile.data?.phone)} /></View>
-          </View>
+          <ProfileRow label="Phone" text={value(profile.data?.phone)} />
+          <ProfileRow label="Email" text={value(profile.data?.email)} />
           <ProfileRow label="Address" text={value(profile.data?.address)} />
           {user && profile.data && <ChangePasswordRow userId={user.id} email={profile.data.email} />}
         </Card>
@@ -271,6 +271,16 @@ export function ProfileScreen() {
       </>}
       {user && <DeviceMaintenanceControls role={user.role} />}
     </Card>
+    {user && user.role !== 'operator' && <Card title="ESP32 Setup">
+      <Text style={{ color: colors.ink }}>Connect to HydroSense-Setup-XXXX using password hydrosense. If it is not visible, press and release RESET, then immediately hold BOOT for about five seconds.</Text>
+      <Text style={{ color: colors.ink }}>Open the setup page and enter the Wi-Fi network, password and registered tank device ID{selectedDeviceId ? ` (${selectedDeviceId})` : ''}. Setup sends credentials over an unencrypted local connection; use it only in a trusted environment.</Text>
+      <Button label="Open ESP32 setup page" secondary onPress={() => {
+        setSetupError('');
+        void Linking.openURL('http://192.168.4.1').catch(() => setSetupError('Could not open the setup page. Connect to the ESP32 hotspot and open http://192.168.4.1 in a browser.'));
+      }} />
+      {setupError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{setupError}</Text> : null}
+      <Text style={{ color: colors.muted }}>The ESP32 restarts after saving. Reconnect your phone to its usual network afterward.</Text>
+    </Card>}
   </Page>;
 }
 
@@ -426,7 +436,6 @@ const createManagementStyles = (colors: Palette) => StyleSheet.create({
   profileAvatarSuccess: { color: colors.normal, fontSize: 13, lineHeight: 18, textAlign: 'center' },
   profilePair: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   profileColumn: { flexGrow: 1, flexShrink: 1, flexBasis: 120, minWidth: 0 },
-  profileEmail: { flexBasis: 190 },
   intro: { color: colors.muted, fontSize: 14, lineHeight: 21 },
   group: { gap: uiScale.spacing[3] },
   site: { color: colors.teal, fontSize: 15, lineHeight: 21, fontWeight: '700' },

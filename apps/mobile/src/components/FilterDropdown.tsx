@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import type { StyleProp, ViewStyle } from 'react-native';
+import type { StyleProp, TextStyle, ViewStyle } from 'react-native';
 import { Check, ChevronDown } from 'lucide-react-native';
 import { uiScale, useTheme } from '../theme';
 
 export type FilterOption = { value: string; label: string };
 
-export function FilterDropdown({ label, summary, icon, expanded, onToggle, options, value, onChange, children, triggerStyle, singleLine }: {
+export function FilterDropdown({ label, summary, icon, expanded, onToggle, options, value, onChange, children, triggerStyle, labelStyle, singleLine }: {
   label: string;
   summary: string;
   icon: ReactNode;
@@ -17,12 +17,13 @@ export function FilterDropdown({ label, summary, icon, expanded, onToggle, optio
   onChange?: (value: string) => void;
   children?: ReactNode;
   triggerStyle?: StyleProp<ViewStyle>;
+  labelStyle?: StyleProp<TextStyle>;
   singleLine?: boolean;
 }) {
   const { colors } = useTheme();
   const disabled = options !== undefined && options.length === 0;
   return <View style={{ flex: 1, minWidth: 0, gap: uiScale.spacing[1] }}>
-    <Text style={{ color: colors.muted, fontSize: uiScale.type.caption, fontWeight: '600' }}>{label}</Text>
+    <Text style={[{ color: colors.muted, fontSize: uiScale.type.caption, fontWeight: '600' }, labelStyle]}>{label}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${summary}`} accessibilityState={{ expanded, disabled }} disabled={disabled} onPress={onToggle} style={[{ minHeight: 38, flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[1] + 2, borderWidth: 1, borderColor: expanded ? colors.teal : colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, paddingHorizontal: uiScale.spacing[2] + 2 }, triggerStyle]}>
       {icon}<Text numberOfLines={singleLine ? 1 : undefined} ellipsizeMode="tail" style={{ flex: 1, color: colors.ink, fontSize: uiScale.type.caption + 2, fontWeight: '600' }}>{summary}</Text><ChevronDown size={14} color={colors.muted} />
     </Pressable>

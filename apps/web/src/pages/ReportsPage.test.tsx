@@ -52,6 +52,42 @@ describe('ReportsPage filters dropdown', () => {
     expect(api.listDeviceStatuses).not.toHaveBeenCalled();
   });
 
+  it('updates the report preview for selected tanks, dates and sections', async () => {
+    const today = getManilaDateString();
+    const yesterday = getManilaDateString(new Date(Date.now() - 86_400_000));
+    vi.mocked(api.listTanks).mockResolvedValue([
+      { id: 'tank-1', name: 'Tank 01', site: 'Test site', rearingStartDate: '2025-01-01', deviceId: 'device-1' },
+      { id: 'tank-2', name: 'Tank 02', site: 'Test site', rearingStartDate: '2025-01-01', deviceId: 'device-2' },
+    ]);
+    vi.mocked(api.listReadings).mockImplementation(async (query = {}) => [
+      { id: `${query.tankId}-old`, tankId: query.tankId!, timestamp: `${yesterday}T12:00:00+08:00`, temperature: 28, doMgL: 5, ph: 7.4 },
+      { id: `${query.tankId}-new`, tankId: query.tankId!, timestamp: `${today}T12:00:00+08:00`, temperature: 28, doMgL: 5, ph: 7.4 },
+    ].filter((row) => Date.parse(row.timestamp) >= Date.parse(query.from!) && Date.parse(row.timestamp) <= Date.parse(query.to!)));
+    renderReportsPage();
+    const preview = await screen.findByRole('region', { name: 'Report Preview' });
+    await within(preview).findByText('Showing first 2 of 2 readings');
+    fireEvent.click(screen.getByRole('button', { name: 'Filters 9/9' }));
+    const panel = await screen.findByRole('dialog', { name: 'Report filters' });
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'Tank 02' }));
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'Tank 01' }));
+    await within(preview).findByText('Showing first 2 of 2 readings');
+    expect(within(preview).getByText(new RegExp(`Tank 02 ·`))).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'Raw Readings' }));
+    expect(within(preview).queryByText(/Showing first/)).not.toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'Raw Readings' }));
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: today } });
+    expect(await within(preview).findByText('Showing first 1 of 1 readings')).toBeInTheDocument();
+    expect(api.listReadings).toHaveBeenCalledWith(expect.objectContaining({ tankId: 'tank-2', from: new Date(`${today}T00:00:00+08:00`).toISOString() }));
+  });
+
+  it('reports an invalid date instead of preparing a report', async () => {
+    renderReportsPage();
+    await screen.findByText('Water Quality Report');
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '' } });
+    expect(screen.getByText('Enter a valid start and end date.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeDisabled();
+  });
+
   it('sets the current print-header time and restores the previous value after printing', () => {
     const root = document.documentElement;
     const property = '--report-print-header-time';
@@ -235,7 +271,7 @@ describe('ReportsPage filters dropdown', () => {
   });
 
   describe('ReportsPage reading limits', () => {
-    it('loads all readings across 2,000-row pages without duplicating boundaries', async () => {
+    it('loads all readings across server-limited pages without duplicating boundaries', async () => {
       const now = Date.now();
       const from = getManilaDateString(new Date(now - Math.min(7, tierConfig.retentionDays) * 86_400_000));
       const to = getManilaDateString(new Date(now));
@@ -249,26 +285,26 @@ describe('ReportsPage filters dropdown', () => {
       const listReadings = vi.mocked(api.listReadings).mockImplementation(async (query = {}) => readings
         .filter((reading) => Date.parse(reading.timestamp) >= Date.parse(query.from!) && Date.parse(reading.timestamp) <= Date.parse(query.to!))
         .sort((left, right) => right.timestamp.localeCompare(left.timestamp))
-        .slice(0, query.limit));
+        .slice(0, Math.min(query.limit ?? 1000, 1000)));
       renderReportsPage();
 
       expect(await screen.findByText('Showing first 10 of 2201 readings')).toBeInTheDocument();
       expect(listReadings.mock.calls.length).toBeGreaterThan(1);
-      expect(listReadings).toHaveBeenCalledWith(expect.objectContaining({ limit: 2000 }));
+      expect(listReadings).toHaveBeenCalledWith(expect.objectContaining({ limit: 1000 }));
       expect(screen.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
     });
 
     it('shows a non-blocking warning when duplicate timestamps stop pagination', async () => {
       const timestamp = new Date().toISOString();
-      const readings = Array.from({ length: 2000 }, (_, index) => ({
+      const readings = Array.from({ length: 1000 }, (_, index) => ({
         id: `reading-${index}`, tankId: 'tank-1', timestamp, temperature: 28, doMgL: 5, ph: 7.4,
       }));
       vi.mocked(api.listReadings).mockImplementation(async (query = {}) =>
         Date.parse(timestamp) >= Date.parse(query.from!) && Date.parse(timestamp) <= Date.parse(query.to!) ? readings : []);
       renderReportsPage();
 
-      expect(await screen.findByText('Showing the most recent 2000 readings. Narrow the date range for the full set.')).toBeInTheDocument();
-      expect(screen.getByText('Showing first 10 of 2000 readings')).toBeInTheDocument();
+      expect(await screen.findByText('Showing the most recent 1000 readings. Narrow the date range for the full set.')).toBeInTheDocument();
+      expect(screen.getByText('Showing first 10 of 1000 readings')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
     });
   });

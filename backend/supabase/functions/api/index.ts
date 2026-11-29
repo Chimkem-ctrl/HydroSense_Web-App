@@ -901,7 +901,7 @@ Deno.serve(async (request) => {
         if (tankId) query = query.in("tank_id", [tankId, "hatchery"]);
         const { data, error } = await query.order("occurred_at", { ascending: false });
         if (error) return serverError(error);
-        return json(data?.filter((row) => row.tank_id !== "hatchery" || row.hatchery_id === hatcheryId).map((row) => ({
+        return json(data?.filter((row) => !tankId || row.tank_id !== "hatchery" || row.hatchery_id === hatcheryId).map((row) => ({
           id: row.id, tankId: row.tank_id, kind: row.kind, type: row.type,
           occurredAt: row.occurred_at, operator: row.operator, notes: row.notes,
           hatcheryId: row.hatchery_id,
@@ -957,11 +957,12 @@ Deno.serve(async (request) => {
           id: row.id, tankId: row.tank_id, parameter: row.parameter, standard: row.standard,
           before: row.before_value, after: row.after_value, date: row.date,
           user: row.user_name, nextDue: row.next_due,
+          completedAt: row.completed_at ?? null, completedBy: row.completed_by ?? null,
         })));
       }
       const body = await readJson(request);
       if (!isText(body.tankId, 200) || !["ph", "do"].includes(body.parameter) || !isText(body.standard, 200) ||
-          !isNumber(body.before) || !isNumber(body.after) || !isDate(body.date) || !isDate(body.nextDue)) {
+          !isNumber(body.before) || !isNumber(body.after) || !isDate(body.date) || !isDate(body.nextDue) || body.nextDue <= body.date) {
         return json({ error: "Provide valid calibration details." }, 400);
       }
       const { data, error } = await admin.from("calibration_logs").insert({
@@ -971,6 +972,32 @@ Deno.serve(async (request) => {
       }).select().single();
       if (error) return json({ error: error.message }, 400);
       return json({ id: data.id, tankId: data.tank_id, parameter: data.parameter, standard: data.standard, before: data.before_value, after: data.after_value, date: data.date, user: data.user_name, nextDue: data.next_due }, 201);
+    }
+
+    const calibrationComplete = action.match(/^\/v1\/calibrations\/([^/]+)\/complete$/);
+    if (calibrationComplete && request.method === "POST") {
+      if (!["manager", "admin"].includes(profile.role)) return json({ error: "Forbidden." }, 403);
+      const id = decodeURIComponent(calibrationComplete[1]);
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return json({ error: "Invalid calibration schedule ID." }, 400);
+      const { data: existing, error: lookupError } = await admin.from("calibration_logs").select("*").eq("id", id).maybeSingle();
+      if (lookupError) return serverError(lookupError);
+      if (!existing) return json({ error: "Calibration schedule not found." }, 404);
+      if (profile.role !== "admin") {
+        const { data: tank, error: tankError } = await admin.from("tanks").select("site").eq("id", existing.tank_id).maybeSingle();
+        if (tankError) return serverError(tankError);
+        if (!tank || !siteVariants(profile.site).includes(tank.site)) return json({ error: "Forbidden." }, 403);
+      }
+      if (existing.completed_at) return json({ error: "Calibration schedule is already complete." }, 409);
+      const { data, error } = await admin.from("calibration_logs")
+        .update({ completed_at: new Date().toISOString(), completed_by: actor })
+        .eq("id", id).is("completed_at", null).select().maybeSingle();
+      if (error) return serverError(error);
+      if (!data) return json({ error: "Calibration schedule is already complete or no longer exists." }, 409);
+      return json({
+        id: data.id, tankId: data.tank_id, parameter: data.parameter, standard: data.standard,
+        before: data.before_value, after: data.after_value, date: data.date, user: data.user_name,
+        nextDue: data.next_due, completedAt: data.completed_at, completedBy: data.completed_by,
+      });
     }
 
     if (action === "/v1/validation" && request.method === "GET") {

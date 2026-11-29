@@ -10,7 +10,6 @@ import { useDeviceStatuses, useLatestReading, useTanks } from '../app/data/hooks
 import { useSelectedTank } from '../app/tank/TankContext';
 import { ReadingCard } from '../components/readings/ReadingCard';
 import { StatusBadge } from '../components/readings/StatusBadge';
-import { Esp32Setup } from '../components/readings/Esp32Setup';
 import { PageHeading } from '../components/common/PageHeading';
 import { EmptyState, ErrorState, LoadingState, StaleState } from '../components/common/States';
 
@@ -112,7 +111,6 @@ export default function LiveMonitorPage() {
         ) : <EmptyState>No alerts are recorded for this tank.</EmptyState>}
       </section>
       </div>}
-      <Esp32Setup deviceId={tank?.deviceId} />
     </div>
   );
 }

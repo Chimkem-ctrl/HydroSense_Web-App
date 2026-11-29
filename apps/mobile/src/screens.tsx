@@ -1,6 +1,6 @@
 import { useContext, useMemo, useRef, useState, useEffect } from 'react';
 import type { ComponentRef, ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -33,6 +33,7 @@ import {
   getReadingStatuses,
   getRaisingDay,
   hatcheryId,
+  isValidManilaDateRange,
   isValidMeasurement,
   loadAllReadings,
   parameterValue,
@@ -162,7 +163,6 @@ export function HomeScreen({ navigation }: Props<'Home'>) {
   const { user } = useSession();
   const [now, setNow] = useState(Date.now);
   const [networkConnected, setNetworkConnected] = useState<boolean | null>(null);
-  const [setupError, setSetupError] = useState('');
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
@@ -214,16 +214,6 @@ export function HomeScreen({ navigation }: Props<'Home'>) {
         </View>)}
       </Card>
     </>}
-    <Card title="ESP32 Setup">
-      <Text style={{ color: colors.ink }}>Connect to HydroSense-Setup-XXXX using password hydrosense. If it is not visible, press and release RESET, then immediately hold BOOT for about five seconds.</Text>
-      <Text style={{ color: colors.ink }}>Open the setup page and enter the Wi-Fi network, password and registered tank device ID{tank?.deviceId ? ` (${tank.deviceId})` : ''}. Setup sends credentials over an unencrypted local connection; use it only in a trusted environment.</Text>
-      <Button label="Open ESP32 setup page" secondary onPress={() => {
-        setSetupError('');
-        void Linking.openURL('http://192.168.4.1').catch(() => setSetupError('Could not open the setup page. Connect to the ESP32 hotspot and open http://192.168.4.1 in a browser.'));
-      }} />
-      {setupError ? <Text accessibilityLiveRegion="polite" style={{ color: colors.warning }}>{setupError}</Text> : null}
-      <Text style={{ color: colors.muted }}>The ESP32 restarts after saving. Reconnect your phone to its usual network afterward.</Text>
-    </Card>
   </Page>;
 }
 
@@ -610,7 +600,7 @@ export function TrendsScreen() {
   }
   const exportDisabled = exporting || !validRange || readings.isLoading || readings.isError || !rows.length || Boolean(readings.data?.truncated);
   return <Page>
-    <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `${hatcheryLabel(selectedTank.site)} · ${selectedTank.name}${rows.length ? ` · Last reading ${formatManilaDateTime(rows[rows.length - 1].timestamp)} PHT` : ''}` : 'Sensor readings'}>Trends</Title>
+    <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `Showing trends for ${hatcheryLabel(selectedTank.site)} · ${selectedTank.name}.` : 'Select a location and tank to view trends.'}>Trends</Title>
     <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => void shareTrends()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
     {!validRange ? <StateMessage message="Enter valid dates in YYYY-MM-DD format, from no later than to, and not after today (PHT)." /> : tanksLoading || (Boolean(tankId) && (readings.isLoading || alerts.isLoading)) || thresholds.isLoading ? <StateMessage message="Loading trend data…" loading /> : tanksError ? <Card><StateMessage message={`Could not load tanks: ${tanksError.message}`} /><Button label="Retry" secondary onPress={refetchTanks} /></Card> : !tankId ? <StateMessage message="No tanks are available for the selected hatchery." /> : readings.isError || thresholds.isError || alerts.isError ? <Card><StateMessage message={`Could not load trends: ${(readings.error ?? thresholds.error ?? alerts.error)?.message}`} /><Button label="Retry" secondary onPress={() => { void readings.refetch(); void thresholds.refetch(); void alerts.refetch(); }} /></Card> : <>
       {readings.data?.truncated && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Some readings could not be loaded. Statistics are incomplete; select a shorter range to export.</Text>}
@@ -938,9 +928,9 @@ export function CalibrationAndMaintenanceScreen() {
       standard: standard.trim(),
       before: Number(before),
       after: Number(after),
-      date: new Date(`${date}T12:00:00+08:00`).toISOString(),
+      date,
       user: user?.name ?? 'Mobile user',
-      nextDue: new Date(`${nextDue}T12:00:00+08:00`).toISOString(),
+      nextDue,
     }),
     onSuccess: async () => {
       setBefore('');
@@ -949,9 +939,15 @@ export function CalibrationAndMaintenanceScreen() {
       await queryClient.invalidateQueries({ queryKey: ['calibrations'] });
     },
   });
+  const completionMutation = useMutation({
+    mutationFn: (id: string) => api.completeCalibrationLog(id, user?.name ?? 'Mobile user'),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['calibrations'] });
+    },
+  });
   function submitCalibration() {
     if (!tankId || !standard.trim() || !Number.isFinite(Number(before)) || !Number.isFinite(Number(after)) ||
-        !before || !after || !date || !nextDue || new Date(`${nextDue}T00:00:00`) <= new Date(`${date}T00:00:00`)) {
+        !before || !after || !isValidManilaDateRange(date, nextDue) || nextDue <= date) {
       setError('Enter a calibration standard, valid before/after readings, and a due date after the calibration date.');
       return;
     }
@@ -976,11 +972,14 @@ export function CalibrationAndMaintenanceScreen() {
     )}
     {canCalibrate && (
       <Card title="Calibration Due Dates">
+        {completionMutation.isError && <Text style={{ color: colors.critical }}>{completionMutation.error.message}</Text>}
+        {completionMutation.isSuccess && <Text style={{ color: colors.ink }}>Calibration schedule marked done.</Text>}
         {calibrationQuery.isLoading ? <StateMessage message="Loading calibrations…" loading /> : calibrationQuery.isError ? <><StateMessage message="Could not load calibrations." /><Button label="Retry" secondary onPress={() => void calibrationQuery.refetch()} /></> : !calibrationQuery.data?.length ? <StateMessage message="No calibration records." /> : calibrationQuery.data.map((log) => {
-          const overdue = new Date(log.nextDue) < new Date();
+          const overdue = !log.completedAt && getManilaDateString(new Date(log.nextDue)) < getManilaDateString();
           return <View key={log.id} style={{ gap: 4, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
             <Text style={{ color: overdue ? colors.critical : colors.ink, fontWeight: '700' }}>{formatMeasuredParameterLabel(log.parameter)} · {formatManilaDateTime(log.nextDue)} {overdue ? '· OVERDUE' : ''}</Text>
             <Text style={{ color: colors.muted }}>{log.standard} · Before: {log.before}, After: {log.after}</Text>
+            {log.completedAt ? <Text style={{ color: colors.ink }}>Done{log.completedBy ? ` by ${log.completedBy}` : ''}</Text> : <Button label="Mark done" secondary disabled={completionMutation.isPending} onPress={() => completionMutation.mutate(log.id)} />}
           </View>;
         })}
       </Card>
@@ -1074,6 +1073,7 @@ export function HistoryScreen() {
   const tankOptions = tanks.map((tank) => ({ value: tank.id, label: tank.name }));
   const tankLabel = tanks.find((tank) => tank.id === tankId)?.name ?? 'No tank selected';
   const parameterLabel = parameterOptions.find((option) => option.value === parameter)?.label ?? 'All measured';
+  const validRange = isValidManilaDateRange(from, to);
   const query = useQuery({
     queryKey: ['history', tankId, from, to, parameter],
     queryFn: () => loadAllReadings(api, {
@@ -1081,7 +1081,7 @@ export function HistoryScreen() {
       from: `${from}T00:00:00+08:00`,
       to: `${to}T23:59:59.999+08:00`,
     }),
-    enabled: Boolean(tankId),
+    enabled: Boolean(tankId) && validRange,
   });
   const parameterValue = (reading: Reading, param: 'do' | 'temperature' | 'ph') => param === 'do' ? reading.doMgL : reading[param];
   const rows = (query.data?.rows ?? []).filter((row) => parameter === 'all' || Number.isFinite(parameterValue(row, parameter))).sort((a, b) => {
@@ -1101,8 +1101,8 @@ export function HistoryScreen() {
         </Pressable>
         {filtersOpen && <View style={{ paddingBottom: uiScale.spacing[2], gap: uiScale.spacing[3] }}>
           <View style={{ flexDirection: width < 360 ? 'column' : 'row', alignItems: width < 360 ? 'stretch' : 'flex-start', gap: uiScale.spacing[2] }}>
-          <FilterDropdown label="Tank" summary={tankLabel} icon={<Droplets size={14} color={colors.teal} />} options={tankOptions} value={tankId} expanded={expandedFilter === 'tank'} onToggle={() => setExpandedFilter((current) => current === 'tank' ? null : 'tank')} onChange={(value) => { setTankId(value); setVisibleCount(5); }} />
-          <FilterDropdown label="Parameter" summary={parameterLabel} icon={<ListFilter size={14} color={colors.teal} />} options={parameterOptions} value={parameter} expanded={expandedFilter === 'parameter'} onToggle={() => setExpandedFilter((current) => current === 'parameter' ? null : 'parameter')} onChange={(value) => { const selected = parameterOptions.find((option) => option.value === value); if (selected) { setParameter(selected.value); setVisibleCount(5); } }} />
+          <FilterDropdown label="Tank" summary={tankLabel} icon={<Droplets size={14} color={colors.teal} />} options={tankOptions} value={tankId} expanded={expandedFilter === 'tank'} onToggle={() => setExpandedFilter((current) => current === 'tank' ? null : 'tank')} onChange={(value) => { setTankId(value); setVisibleCount(5); setExpandedFilter(null); }} />
+          <FilterDropdown label="Parameter" summary={parameterLabel} icon={<ListFilter size={14} color={colors.teal} />} options={parameterOptions} value={parameter} expanded={expandedFilter === 'parameter'} onToggle={() => setExpandedFilter((current) => current === 'parameter' ? null : 'parameter')} onChange={(value) => { const selected = parameterOptions.find((option) => option.value === value); if (selected) { setParameter(selected.value); setVisibleCount(5); setExpandedFilter(null); } }} />
           </View>
           <FilterDropdown label="Date range" summary={`${from} to ${to}`} icon={<CalendarDays size={14} color={colors.teal} />} expanded={expandedFilter === 'dates'} onToggle={() => setExpandedFilter((current) => current === 'dates' ? null : 'dates')}>
             <View style={[layout.dates, width < 360 && { flexDirection: 'column', alignItems: 'stretch' }]}>
@@ -1113,7 +1113,7 @@ export function HistoryScreen() {
         </View>}
       </View>
       <Card title="Readings" style={{ width: '100%', minWidth: 0 }}>
-        {!tankId ? <StateMessage message="No tank is selected." /> : query.isLoading ? <StateMessage message="Loading readings…" loading /> : query.isError ? <><StateMessage message={`Could not load readings: ${query.error.message}`} /><Button label="Retry" secondary onPress={() => void query.refetch()} /></> : <>
+        {!validRange ? <StateMessage message="Enter a valid start and end date." /> : !tankId ? <StateMessage message="No tank is selected." /> : query.isLoading ? <StateMessage message="Loading readings…" loading /> : query.isError ? <><StateMessage message={`Could not load readings: ${query.error.message}`} /><Button label="Retry" secondary onPress={() => void query.refetch()} /></> : <>
           <Text style={layout.count}>{rows.length} readings</Text>
           {query.data?.truncated && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Some readings could not be loaded. Choose a shorter range for complete results.</Text>}
           <View style={{ width: '100%', minWidth: 0, gap: uiScale.spacing[3] }}>
@@ -1128,7 +1128,11 @@ export function HistoryScreen() {
                 icon={<Activity size={20} color={colors.teal} />}
                 title={`${formatManilaDateTime(row.timestamp)} PHT`}
                 caption={tanks.find((tank) => tank.id === row.tankId)?.name ?? 'Unknown tank'}>
-                <RecordMetrics items={[{ label: 'Temp °C', value: Number.isFinite(row.temperature) ? row.temperature.toFixed(2) : '—' }, { label: 'DO mg/L', value: Number.isFinite(row.doMgL) ? row.doMgL.toFixed(2) : '—' }, { label: 'pH', value: Number.isFinite(row.ph) ? row.ph.toFixed(2) : '—' }]} />
+                <RecordMetrics items={[
+                  ...(parameter === 'all' || parameter === 'temperature' ? [{ label: 'Temp °C', value: Number.isFinite(row.temperature) ? row.temperature.toFixed(2) : '—' }] : []),
+                  ...(parameter === 'all' || parameter === 'do' ? [{ label: 'DO mg/L', value: Number.isFinite(row.doMgL) ? row.doMgL.toFixed(2) : '—' }] : []),
+                  ...(parameter === 'all' || parameter === 'ph' ? [{ label: 'pH', value: Number.isFinite(row.ph) ? row.ph.toFixed(2) : '—' }] : []),
+                ]} />
               </RecordRow>)}</View>
               {rows.length > visibleCount && <Button label="Load more" secondary onPress={() => setVisibleCount((count) => Math.min(rows.length, count + 5))} />}
             </View>}
@@ -1191,9 +1195,7 @@ export function ReportsScreen() {
   const [reportId] = useState(() => generateReportId());
   const start = new Date(`${from}T00:00:00+08:00`);
   const end = new Date(`${to}T23:59:59.999+08:00`);
-  const validRange = /^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to) &&
-    Number.isFinite(start.getTime()) && Number.isFinite(end.getTime()) &&
-    getManilaDateString(start) === from && getManilaDateString(end) === to && start <= end;
+  const validRange = isValidManilaDateRange(from, to);
   const preview = useQuery({
     queryKey: ['report-preview', user?.id, user?.role, selectedIds, from, to],
     enabled: validRange && selectedIds.length > 0 && Boolean(user),

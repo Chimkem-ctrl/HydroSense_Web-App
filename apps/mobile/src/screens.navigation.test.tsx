@@ -13,6 +13,9 @@ const state = vi.hoisted(() => ({
   profileError: null as Error | null,
   mutations: [] as Array<{ mutationFn: (...args: never[]) => Promise<unknown>; onSuccess?: (value: never) => Promise<void> }>,
   createTank: vi.fn(),
+  createCalibrationLog: vi.fn(),
+  completeCalibrationLog: vi.fn(),
+  mutate: vi.fn(),
   setTankId: vi.fn(),
   selectedTank: null as null | { id: string; name: string; site: string; deviceId: string; rearingStartDate: string },
   additionalTanks: [] as Array<{ id: string; name: string; site: string; deviceId: string; rearingStartDate: string }>,
@@ -22,12 +25,12 @@ const state = vi.hoisted(() => ({
   listReadings: vi.fn(),
   shareAsync: vi.fn(),
   writeAsStringAsync: vi.fn(),
-  openURL: vi.fn(),
 }));
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
   useEffect: () => undefined,
   useMemo: (factory: () => unknown) => factory(),
+  useRef: (initial: unknown) => ({ current: initial }),
   useState: (initial: unknown) => {
     const index = state.index++;
     if (!(index in state.values)) state.values[index] = typeof initial === 'function' ? initial() : initial;
@@ -35,7 +38,7 @@ vi.mock('react', async (importOriginal) => ({
   },
 }));
 vi.mock('react-native', () => ({
-  Alert: {}, Linking: { openURL: state.openURL }, Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
+  Alert: {}, KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
   TextInput: 'TextInput', View: 'View', StyleSheet: { create: (styles: object) => styles },
   Platform: { OS: 'android' },
   useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -43,7 +46,7 @@ vi.mock('react-native', () => ({
 vi.mock('@react-native-community/netinfo', () => ({ default: {} }));
 vi.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
 vi.mock('react-native-paper', () => ({ Dialog: { Title: 'DialogTitle', Content: 'DialogContent', Actions: 'DialogActions' }, Portal: 'Portal' }));
-vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }));
+vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('@react-navigation/bottom-tabs', () => ({ useBottomTabBarHeight: () => 0 }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: (options: { queryKey: string[]; queryFn: () => Promise<unknown>; enabled?: boolean }) => {
@@ -56,25 +59,25 @@ vi.mock('@tanstack/react-query', () => ({
   },
   useMutation: (options: typeof state.mutations[number]) => {
     state.mutations.push(options);
-    return { mutate: vi.fn(), reset: vi.fn(), isPending: false, isError: false };
+    return { mutate: state.mutate, reset: vi.fn(), isPending: false, isError: false };
   },
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
 vi.mock('lucide-react-native', () => Object.fromEntries([
   'Activity', 'AlertCircle', 'AlertTriangle', 'CalendarDays', 'CheckCircle2', 'ChevronDown', 'ChevronRight', 'ChevronUp',
-  'ClipboardList', 'Database', 'Droplets', 'Eye', 'FileDown', 'FileText', 'ListFilter', 'MapPin','Maximize2', 'MessageCircle',
+  'ClipboardList', 'CloudSun', 'Database', 'Droplets', 'Eye', 'FileDown', 'FileText', 'ListFilter', 'MapPin','Maximize2', 'MessageCircle',
   'MoreHorizontal', 'Plus', 'Printer', 'Trash2', 'UserRound', 'Users', 'Waves', 'Wifi',
 ].map((name) => [name, name])));
 vi.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file://documents/', EncodingType: { Base64: 'base64' }, writeAsStringAsync: state.writeAsStringAsync }));
 vi.mock('expo-sharing', () => ({ isAvailableAsync: vi.fn(async () => true), shareAsync: state.shareAsync }));
-vi.mock('./services/client', () => ({ api: { createTank: state.createTank, listReadings: state.listReadings }, getAccountProfile: vi.fn(), getConfiguredThreshold: (_thresholds: unknown, parameter: string) => ({ parameter }), listConfiguredThresholds: vi.fn() }));
+vi.mock('./services/client', () => ({ api: { createTank: state.createTank, createCalibrationLog: state.createCalibrationLog, completeCalibrationLog: state.completeCalibrationLog, listReadings: state.listReadings }, getAccountProfile: vi.fn(), getConfiguredThreshold: (_thresholds: unknown, parameter: string) => ({ parameter }), listConfiguredThresholds: vi.fn() }));
 vi.mock('./state', () => ({
   useSession: () => ({ user: { id: 'user', name: 'Test User', role: state.role } }),
   useTankSelection: () => ({ tanks: [...(state.selectedTank ? [state.selectedTank] : []), ...state.additionalTanks], tankId: state.selectedTank?.id, allTanks: state.allTanks, hatchery: state.hatchery, setTankId: state.setTankId, isLoading: false, error: null }),
 }));
-vi.mock('./theme', () => ({ uiScale: { radius: { pill: 999 }, spacing: [0, 4, 8, 12, 16], type: { body: 14 } }, useTheme: () => ({ colors: {} }) }));
+vi.mock('./theme', () => ({ authColors: { scrimBottom: '#000' }, uiScale: { radius: { pill: 999 }, spacing: [0, 4, 8, 12, 16, 20], type: { body: 14 } }, useTheme: () => ({ colors: {} }) }));
 vi.mock('./components/ui', () => ({
-  Button: 'Button', CalendarFilterField: 'CalendarFilterField', Card: 'Card', Chip: 'Chip', DataRow: 'DataRow', Page: 'Page', RecordRow: 'RecordRow', RecordMetrics: 'RecordMetrics', StateMessage: 'StateMessage', Title: 'Title',
+  Button: 'Button', CalendarFilterField: 'CalendarFilterField', Card: 'Card', Chip: 'Chip', DataRow: 'DataRow', Page: 'Page', RecordRow: 'RecordRow', RecordMetrics: 'RecordMetrics', StateMessage: 'StateMessage', Title: 'Title', primaryButtonGradient: ['#000', '#fff'],
   GlassDialog: 'GlassDialog', RedesignedContext: {},
 }));
 vi.mock('./components/AlertFilters', () => ({ AlertFilters: 'AlertFilters' }));
@@ -87,7 +90,7 @@ vi.mock('./components/FilterDropdown', () => ({ FilterDropdown: 'FilterDropdown'
 vi.mock('./components/ReportChoice', () => ({ ReportChoice: 'ReportChoice' }));
 vi.mock('./services/reportFiles', () => ({ reportDatasetRows: () => [[]] }));
 
-import { AlertDetailScreen, AlertsScreen, HistoryScreen, HomeScreen, MoreScreen, ReportsScreen, StatusScreen, TanksScreen, TrendsScreen } from './screens';
+import { ActivityLogsScreen, AlertDetailScreen, AlertsScreen, CalibrationAndMaintenanceScreen, HistoryScreen, HomeScreen, MoreScreen, ReportsScreen, StatusScreen, TanksScreen, TrendsScreen } from './screens';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { MainTabParamList } from './navigation';
 
@@ -119,12 +122,47 @@ beforeEach(() => {
   state.listReadings.mockReset();
   state.writeAsStringAsync.mockReset();
   state.shareAsync.mockReset();
-  state.openURL.mockReset();
   state.profile = { site: 'camiguin-sagay' };
   state.profileError = null;
   state.createTank.mockReset();
+  state.createCalibrationLog.mockReset();
+  state.completeCalibrationLog.mockReset();
+  state.mutate.mockReset();
   state.setTankId.mockReset();
   navigate.mockReset();
+});
+
+it('shows completion actions only for pending calibration schedules', async () => {
+  state.selectedTank = { id: 'tank', name: 'Tank 01', site: 'Sagay', deviceId: 'device', rearingStartDate: '2020-01-01' };
+  state.queryData.calibrations = [
+    { id: 'pending', parameter: 'ph', standard: 'Buffer', before: 6.8, after: 7, nextDue: '2020-02-01' },
+    { id: 'done', parameter: 'do', standard: 'Air', before: 6, after: 7, nextDue: '2020-02-01', completedAt: '2020-03-01', completedBy: 'Technician' },
+  ];
+  const nodes = elements(CalibrationAndMaintenanceScreen());
+  const buttons = nodes.filter((node) => node.type === 'Button' && node.props.label === 'Mark done');
+  expect(buttons).toHaveLength(1);
+  (buttons[0].props.onPress as () => void)();
+  expect(state.mutate).toHaveBeenCalledWith('pending');
+  await state.mutations[1].mutationFn('pending' as never);
+  expect(state.completeCalibrationLog).toHaveBeenCalledWith('pending', 'Test User');
+  expect(nodes.some((node) => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.includes(' by Technician'))).toBe(true);
+});
+
+it('sends mobile calibration calendar dates and rejects invalid dates', async () => {
+  state.selectedTank = { id: 'tank', name: 'Tank 01', site: 'Sagay', deviceId: 'device', rearingStartDate: '2020-01-01' };
+  state.values = ['ph', 'Buffer', '6.8', '7', '2026-01-01', '2026-02-01'];
+  let nodes = elements(CalibrationAndMaintenanceScreen());
+  (nodes.find((node) => node.type === 'Button' && node.props.label === 'Save calibration log')!.props.onPress as () => void)();
+  expect(state.mutate).toHaveBeenCalledOnce();
+  await state.mutations[0].mutationFn();
+  expect(state.createCalibrationLog).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-01-01', nextDue: '2026-02-01' }));
+  state.index = 0;
+  state.mutations = [];
+  state.mutate.mockClear();
+  state.values[5] = '2026-02-30';
+  nodes = elements(CalibrationAndMaintenanceScreen());
+  (nodes.find((node) => node.type === 'Button' && node.props.label === 'Save calibration log')!.props.onPress as () => void)();
+  expect(state.mutate).not.toHaveBeenCalled();
 });
 
 describe('monitoring and report views', () => {
@@ -148,17 +186,29 @@ describe('monitoring and report views', () => {
     expect(tankLine?.props.children).not.toContain(tank.id);
   });
 
-  it('offers ESP32 setup without a reading and opens the device page', async () => {
+  it('does not show ESP32 setup on Home', () => {
     state.queryData['latest-reading'] = null;
-    state.openURL.mockResolvedValue(undefined);
     const nodes = elements(renderHome());
     const cards = nodes.filter((node) => node.type === 'Card');
-    expect(cards.map((node) => node.props.title)).toEqual(['Device Connection', 'Recent Alerts', 'ESP32 Setup']);
-    const card = cards.find((node) => node.props.title === 'ESP32 Setup')!;
-    expect(textValues(elements(card)).join(' ')).toContain('device-a');
-    const button = elements(card).find((node) => node.type === 'Button' && node.props.label === 'Open ESP32 setup page')!;
-    (button.props.onPress as () => void)();
-    expect(state.openURL).toHaveBeenCalledWith('http://192.168.4.1');
+    expect(cards.map((node) => node.props.title)).toEqual(['Device Connection', 'Recent Alerts']);
+  });
+
+  it('submits a hatchery-wide weather event from the activity form', () => {
+    let nodes = elements(ActivityLogsScreen());
+    const actions = nodes.find((node) => node.type === 'ActivityLogActions')!;
+    (actions.props.onOpen as (kind: string) => void)('ENVIRONMENT');
+    state.index = 0;
+    nodes = elements(ActivityLogsScreen());
+    const notes = nodes.find((node) => node.type === 'TextInput' && node.props.accessibilityLabel === 'Notes')!;
+    (notes.props.onChangeText as (value: string) => void)('Heavy rainfall observed');
+    state.index = 0;
+    nodes = elements(ActivityLogsScreen());
+    const save = nodes.find((node) => node.type === 'Pressable' && elements(node).some((child) => child.type === 'Text' && child.props.children === 'Save entry'))!;
+    expect(save.props.disabled).toBe(false);
+    (save.props.onPress as () => void)();
+    expect(state.mutate).toHaveBeenCalledWith(expect.objectContaining({
+      tankId: 'hatchery', hatcheryId: 'camiguin-sagay', kind: 'ENVIRONMENT', type: 'Rainfall', notes: 'Heavy rainfall observed',
+    }));
   });
 
   it('distinguishes an unavailable SD card from an empty sync queue', () => {
@@ -244,6 +294,28 @@ describe('monitoring and report views', () => {
     screen = elements(ReportsScreen());
     expect(screen.find((node) => node.type === 'Text' && node.props.selectable)?.props.children).toBe(id?.props.children);
   });
+
+  it('applies selected report tanks, dates and sections to the preview', () => {
+    const otherTank = { ...tank, id: 'tank-b', name: 'Tank Beta' };
+    state.additionalTanks = [otherTank];
+    state.values[0] = ['tank-b'];
+    state.values[2] = '2024-01-02';
+    state.values[3] = '2024-01-02';
+    state.values[4] = ['raw-readings'];
+    state.queryData['report-preview'] = {
+      readings: [
+        { ...reading, id: 'a', tankId: tank.id, timestamp: '2024-01-02T01:00:00Z' },
+        { ...reading, id: 'b', tankId: otherTank.id, timestamp: '2024-01-02T01:00:00Z' },
+        { ...reading, id: 'old', tankId: otherTank.id, timestamp: '2023-12-01T01:00:00Z' },
+      ],
+      alerts: [], thresholds: [], activityLogs: [], calibrationLogs: [], validationRows: [],
+    };
+    const nodes = elements(ReportsScreen());
+    const preview = state.queryOptions.find((query) => query.queryKey[0] === 'report-preview');
+    expect(preview?.queryKey).toEqual(['report-preview', 'user', 'manager', ['tank-b'], '2024-01-02', '2024-01-02']);
+    expect(nodes.filter((node) => node.type === 'RecordRow').map((node) => node.props.caption)).toEqual(['Tank Beta']);
+    expect(nodes.some((node) => node.type === 'Card' && node.props.title === 'Readings in Range')).toBe(false);
+  });
 });
 
 describe('trends and history readings', () => {
@@ -259,13 +331,13 @@ describe('trends and history readings', () => {
     const trends = state.queryOptions.find((query) => query.queryKey[0] === 'mobile-trends')!;
     expect(trends.queryKey).toHaveLength(4);
     await trends.queryFn();
-    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', from: trends.queryKey[2], to: trends.queryKey[3], limit: 2000 }));
+    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', from: trends.queryKey[2], to: trends.queryKey[3], limit: 1000 }));
     state.index = 0;
     state.values = [];
     HistoryScreen();
     const history = state.queryOptions.find((query) => query.queryKey[0] === 'history')!;
     await history.queryFn();
-    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', to: `${history.queryKey[3]}T23:59:59.999+08:00`, limit: 2000 }));
+    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', to: `${history.queryKey[3]}T23:59:59.999+08:00`, limit: 1000 }));
   });
 
   it('rejects invalid custom dates and exposes the bounded fields', () => {
@@ -320,6 +392,20 @@ describe('trends and history readings', () => {
     expect(content.some((item) => item.type === 'Text' && Array.isArray(item.props.children) && item.props.children.join('') === '7 readings')).toBe(true);
     expect(content.filter((item) => item.type === 'RecordRow')).toHaveLength(5);
     expect(content.some((item) => item.type === 'Button' && item.props.label === 'Load more')).toBe(true);
+  });
+
+  it('shows only the selected measurement in historical readings', () => {
+    state.values[1] = 'ph';
+    const screen = elements(HistoryScreen());
+    const metrics = screen.find((item) => item.type === 'RecordMetrics');
+    expect(metrics?.props.items).toEqual([{ label: 'pH', value: '7.00' }]);
+  });
+
+  it('does not request historical readings for invalid dates', () => {
+    state.values[4] = '2026-02-30';
+    const screen = elements(HistoryScreen());
+    expect(state.queryOptions.find((query) => query.queryKey[0] === 'history')?.enabled).toBe(false);
+    expect(screen.some((item) => item.type === 'StateMessage' && item.props.message === 'Enter a valid start and end date.')).toBe(true);
   });
 });
 

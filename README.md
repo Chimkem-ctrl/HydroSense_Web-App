@@ -128,6 +128,7 @@ The screens depend on `HydroSenseApi` and `LiveClient` from `@hydrosense/shared`
 | `GET`, `PUT` | `/api/v1/settings/advisory-rules` | Read or update salinity/ammonia advisory rules. |
 | `GET` | `/api/v1/tanks/{tank_id}/advisories` | Current rule-based advisory states and evidence. |
 | `GET`, `POST` | `/api/v1/calibrations` | List or record pH/DO calibration. |
+| `POST` | `/api/v1/calibrations/:id/complete` | Mark a calibration schedule done without creating a new due date. |
 | `GET` | `/api/v1/validation` | HydroSense versus reference validation rows. |
 | `GET`, `PUT` | `/api/v1/validation/tolerances` | Read or update tolerances; PUT includes `{ "tolerances": { ... }, "changedBy": "..." }`. |
 | `GET` | `/api/v1/admin/users` | List team accounts. |

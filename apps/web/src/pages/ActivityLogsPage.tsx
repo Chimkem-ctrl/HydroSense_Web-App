@@ -186,7 +186,7 @@ export default function ActivityLogsPage() {
               <h2 id="activity-log-title" className="card-title activity-log-dialog-title">{modalKind === 'OPERATION' ? <ClipboardList size={20} aria-hidden="true" /> : <CloudSun size={20} aria-hidden="true" />}{modalKind === 'OPERATION' ? 'Log Hatchery Operation' : 'Log Weather or Event'}</h2>
               <p className="small muted">Add an activity record for shift handover.</p>
             </header>
-            <form className="stack activity-log-form" onSubmit={submitLog}>
+            <form className="stack activity-log-form" noValidate onSubmit={submitLog}>
               <label className="field">{modalKind === 'OPERATION' ? 'Tank or scope' : 'Event scope'}
                 <Select value={scope} onChange={(event) => setScope(event.target.value)}>
                   <option value="hatchery">Entire hatchery</option>
