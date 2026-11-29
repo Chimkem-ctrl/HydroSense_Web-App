@@ -14,6 +14,7 @@ import { getConnectionLabel } from '../services/connectionStatus';
 import { useSession, useTankSelection } from '../state';
 import { Brand } from './ui';
 import { HatcheryPicker } from './HatcheryPicker';
+import { CriticalAlertModal } from './CriticalAlertModal';
 import { uiScale, useTheme } from '../theme';
 import type { Palette } from '../theme';
 import type { ThemeMode } from '../themePreference';
@@ -124,6 +125,7 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
       {alerts.isError && <Text style={styles.error}>Could not load alert count. Open alerts to retry.</Text>}
       {pending.isError && <Text style={styles.error}>Could not load account requests. Open Users &amp; Roles to retry.</Text>}
     </View>
+    <CriticalAlertModal />
   </SafeAreaView>;
 }
 

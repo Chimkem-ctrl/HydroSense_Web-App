@@ -140,6 +140,14 @@ describe('monitoring and report views', () => {
   const renderHome = () => HomeScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Home'>);
   const textValues = (nodes: ReactElement<Record<string, unknown>>[]) => nodes.filter((node) => node.type === 'Text').map((node) => node.props.children);
 
+  it('shows the tank name instead of its ID in the alert list', () => {
+    state.queryData.alerts = [alert];
+    const nodes = elements(AlertsScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Alerts'>));
+    const tankLine = nodes.find((node) => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.includes(tank.name));
+    expect(tankLine).toBeDefined();
+    expect(tankLine?.props.children).not.toContain(tank.id);
+  });
+
   it('offers ESP32 setup without a reading and opens the device page', async () => {
     state.queryData['latest-reading'] = null;
     state.openURL.mockResolvedValue(undefined);

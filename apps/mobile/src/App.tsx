@@ -1,5 +1,5 @@
 import { useContext, useEffect, useRef, useState } from 'react';
-import type { ComponentRef } from 'react';
+import type { ComponentRef, ReactNode } from 'react';
 import { AppState, Image, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { DarkTheme as NavigationDarkTheme, DefaultTheme as NavigationLightTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
@@ -208,6 +208,10 @@ function NotificationNavigation({ navigationReady }: { navigationReady: boolean 
   return null;
 }
 
+function StackAlertLayout({ children }: { children: ReactNode }) {
+  return <View style={{ flex: 1 }}><CriticalAlertModal />{children}</View>;
+}
+
 function AppNavigation() {
   const { colors, mode } = useTheme();
   const { user, ready, signOut } = useSession();
@@ -252,8 +256,8 @@ function AppNavigation() {
           <Stack.Screen name="PendingApproval" component={PendingApprovalScreen} options={{ headerShown: false }} />
         </> : <>
           <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
-          <Stack.Screen name="AlertDetail" component={AlertDetailScreen} options={{ title: 'Alert Detail' }} />
-          {canAccess(user.role, 'validation') && <Stack.Screen name="ValidationReview" component={ManagerReviewScreen} options={{ title: 'Validation Review' }} />}
+          <Stack.Screen name="AlertDetail" component={AlertDetailScreen} layout={StackAlertLayout} options={{ title: 'Alert Detail' }} />
+          {canAccess(user.role, 'validation') && <Stack.Screen name="ValidationReview" component={ManagerReviewScreen} layout={StackAlertLayout} options={{ title: 'Validation Review' }} />}
         </>}
       </Stack.Navigator>
     </NavigationContainer>
@@ -262,7 +266,6 @@ function AppNavigation() {
       <Text style={{ color: colors.critical }}>{pushError}</Text>
       <Pressable accessibilityRole="button" onPress={() => setPushAttempt((value) => value + 1)}><Text style={{ color: colors.teal }}>Retry notifications</Text></Pressable>
     </View> : null}
-    {user && <CriticalAlertModal />}
     </BlurTargetContext.Provider>
   </View></SplashGate>;
 }
