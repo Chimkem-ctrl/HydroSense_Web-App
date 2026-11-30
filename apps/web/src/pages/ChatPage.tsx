@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { chatContactsForDisplay, getManilaDateString } from '@hydrosense/shared';
+import { getManilaDateString } from '@hydrosense/shared';
 import { ArrowLeft, Send } from 'lucide-react';
 import { useAuth } from '../app/auth/RoleContext';
 import { DATA_MODE } from '../app/config';
@@ -49,15 +49,7 @@ export default function ChatPage() {
   const thread = threads.data?.find((item) => item.id === selected);
   const refreshThreads = () => queryClient.invalidateQueries({ queryKey: ['chat-threads', user?.id] });
   const open = useMutation({
-    mutationFn: async (contact: ChatContact) => {
-      if (user?.role === 'admin' || contact.role === 'admin') {
-        const owner = user?.role === 'admin' ? contact.id : user?.id;
-        const team = threads.data?.find((item) => item.kind === 'team' && item.ownerId === owner);
-        if (!team) throw new Error('The team conversation is unavailable.');
-        return team.id;
-      }
-      return (await chatService.open(contact.id)).id;
-    },
+    mutationFn: async (contact: ChatContact) => (await chatService.open(contact.id)).id,
     onSuccess: async (id) => { setSelected(id); setSearch(''); setBody(''); await refreshThreads(); },
   });
   const send = useMutation({
@@ -97,9 +89,9 @@ export default function ChatPage() {
 
   const length = Array.from(body).length;
   const filteredContacts = search.trim()
-    ? chatContactsForDisplay(contacts.data ?? [], user?.role ?? null).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
+    ? (contacts.data ?? []).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
     : [];
-  const visibleThreads = (threads.data ?? []).filter((item) => user?.role !== 'admin' || item.lastMessage !== null);
+  const visibleThreads = threads.data ?? [];
   return <div className="stack">
     <PageHeading title="Chat" description="Coordinate with your team and contact HydroSense support." />
     {DATA_MODE !== 'api' ? <EmptyState>Chat is available when connected to the backend.</EmptyState> :
@@ -114,9 +106,9 @@ export default function ChatPage() {
           </button>)}
           {threads.isLoading ? <LoadingState /> : threads.isError ? <ErrorState error={threads.error} onRetry={() => void threads.refetch()} /> :
             visibleThreads.map((item) => <button type="button" className={`chat-thread${item.id === selected ? ' is-selected' : ''}`} key={item.id} aria-current={item.id === selected ? 'true' : undefined} disabled={send.isPending} onClick={() => { setSelected(item.id); setBody(''); }}>
-              <span className={`chat-avatar${item.kind === 'team' && user?.role !== 'admin' ? ' is-team' : ''}`} aria-hidden="true">{initials(item.name)}</span>
+              <span className={`chat-avatar${item.kind === 'team' ? ' is-team' : ''}`} aria-hidden="true">{initials(item.name)}</span>
               <span className="chat-row-content">
-                <span className="chat-row-heading"><strong>{item.name}</strong> {item.kind === 'team' && user?.role !== 'admin' && <span className="chat-admin-badge">Admin</span>}</span>
+                <span className="chat-row-heading"><strong>{item.name}</strong></span>
                 <small>{item.lastMessage ?? 'No messages yet'}</small>
               </span>
               <span className="chat-row-meta">
@@ -129,8 +121,8 @@ export default function ChatPage() {
           {!thread ? <EmptyState>Select a conversation to view messages.</EmptyState> : <>
             <header className="chat-header">
               <button type="button" className="chat-back" aria-label="Back to conversations" disabled={send.isPending} onClick={() => setSelected('')}><ArrowLeft size={20} aria-hidden="true" /></button>
-              <span className={`chat-avatar${thread.kind === 'team' && user?.role !== 'admin' ? ' is-team' : ''}`} aria-hidden="true">{initials(thread.name)}</span>
-              <h2>{thread.name} {thread.kind === 'team' && user?.role !== 'admin' && <span className="chat-admin-badge">Admin</span>}</h2>
+              <span className={`chat-avatar${thread.kind === 'team' ? ' is-team' : ''}`} aria-hidden="true">{initials(thread.name)}</span>
+              <h2>{thread.name}</h2>
             </header>
             <div className="chat-messages" ref={messagesRef} aria-live="polite">
               {messages.isLoading ? <LoadingState /> : messages.isError ? <ErrorState error={messages.error} onRetry={() => void messages.refetch()} /> :
@@ -142,13 +134,14 @@ export default function ChatPage() {
                   return <Fragment key={message.id}>
                     {day !== previousDay && <div className="chat-day"><time dateTime={day}>{day === 'Invalid date' ? day : dateFormat.format(date)}</time></div>}
                     <article className={`chat-message${own ? ' is-own' : ''}`}>
-                      <div className="chat-bubble">{!own && <strong>{thread.kind === 'team' && user?.role !== 'admin' ? 'HydroSense Team' : message.senderName}</strong>}<p>{message.body}</p></div>
+                      <div className="chat-bubble">{!own && <strong>{message.senderName}</strong>}<p>{message.body}</p></div>
                       <time dateTime={message.createdAt}>{messageTime(message.createdAt)}</time>
                     </article>
                   </Fragment>;
                 })}
             </div>
             {markRead.isError && <ErrorState error={markRead.error} />}
+            {thread.kind === 'team' ? <p role="status">Previous Team conversations are read-only. Search for a contact to start a private chat.</p> : <>
             {!thread.chatEnabled && <p role="status">Chat sending is disabled for your account. You can still read existing messages.</p>}
             <form className="chat-compose" onSubmit={(event) => {
               event.preventDefault();
@@ -165,7 +158,7 @@ export default function ChatPage() {
                 <button type="submit" className="chat-send" aria-label="Send" disabled={!thread.chatEnabled || !body.trim() || length > 600 || send.isPending}><Send size={19} aria-hidden="true" /></button>
               </div>
               {send.isError && <ErrorState error={send.error} />}
-            </form>
+            </form></>}
           </>}
         </section>
       </div>}

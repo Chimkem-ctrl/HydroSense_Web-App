@@ -37,45 +37,38 @@ function renderChat(enabled: boolean) {
 }
 
 describe('chat', () => {
-  it('shows admin conversations only after a message and does not label users as admins', async () => {
-    auth.role = 'admin';
-    const active = { id: 'active', kind: 'team', ownerId: 'bob', name: 'Bob', lastMessage: 'Hello', lastMessageAt: null, createdAt: '2026-01-01', unreadCount: 0, chatEnabled: true };
-    const empty = { ...active, id: 'empty', ownerId: 'carol', name: 'Carol', lastMessage: null };
-    service.contacts.mockResolvedValue([{ id: 'carol', name: 'Carol', role: 'operator' }]);
-    service.threads.mockResolvedValue([active, empty]);
+  it('lists administrators individually and opens a private conversation with the selected account', async () => {
+    const empty = { id: 'private', kind: 'direct', ownerId: 'alice', name: 'Admin Two', lastMessage: null, lastMessageAt: null, createdAt: '2026-01-01', unreadCount: 0, chatEnabled: true };
+    service.contacts.mockResolvedValue([{ id: 'admin1', name: 'Admin One', role: 'admin' }, { id: 'admin2', name: 'Admin Two', role: 'admin' }]);
+    service.threads.mockResolvedValue([]);
     service.messages.mockResolvedValue([]);
-    service.send.mockImplementation(async () => {
-      service.threads.mockResolvedValue([active, { ...empty, lastMessage: 'Hi Carol' }]);
-      return { id: 'new' };
+    service.open.mockImplementation(async () => {
+      service.threads.mockResolvedValue([empty]);
+      return { id: 'private' };
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><ChatPage /></QueryClientProvider>);
 
     const list = screen.getByRole('region', { name: 'Conversations' });
-    const bob = await within(list).findByRole('button', { name: /Bob/ });
-    expect(bob).not.toHaveTextContent('Admin');
-    expect(within(list).queryByText('Carol')).not.toBeInTheDocument();
-    fireEvent.click(bob);
-    expect(screen.getByRole('heading', { name: 'Bob' })).toBeInTheDocument();
-
-    fireEvent.change(screen.getByPlaceholderText('Search contacts'), { target: { value: 'Carol' } });
-    fireEvent.click(await within(list).findByRole('button', { name: 'Carol' }));
-    await screen.findByRole('heading', { name: 'Carol' });
-    expect(within(list).queryByText('Carol')).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hi Carol' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
-    expect(await within(list).findByRole('button', { name: /Carol/ })).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText('Search contacts'), { target: { value: 'Admin' } });
+    expect(await within(list).findByRole('button', { name: /Admin One/ })).toBeInTheDocument();
+    fireEvent.click(await within(list).findByRole('button', { name: /Admin Two/ }));
+    await screen.findByRole('heading', { name: 'Admin Two' });
+    expect(service.open).toHaveBeenCalledWith('admin2');
   });
 
-  it('keeps the empty team thread and Admin badge visible to non-admins', async () => {
+  it('shows previous Team history as read-only', async () => {
     service.contacts.mockResolvedValue([]);
     service.threads.mockResolvedValue([{
-      id: 'team', kind: 'team', ownerId: 'alice', name: 'HydroSense Team',
-      lastMessage: null, lastMessageAt: null, createdAt: '2026-01-01', unreadCount: 0, chatEnabled: true,
+      id: 'team', kind: 'team', ownerId: 'alice', name: 'Previous HydroSense Team',
+      lastMessage: 'Old message', lastMessageAt: null, createdAt: '2026-01-01', unreadCount: 0, chatEnabled: false,
     }]);
+    service.messages.mockResolvedValue([]);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><ChatPage /></QueryClientProvider>);
-    expect(await screen.findByRole('button', { name: /HydroSense Team.*Admin/ })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /Previous HydroSense Team/ }));
+    expect(screen.getByText(/Previous Team conversations are read-only/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument();
   });
 
   it('shows deleted senders and blocks empty or overlong messages', async () => {

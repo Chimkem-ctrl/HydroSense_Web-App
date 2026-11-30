@@ -179,26 +179,25 @@ Account approval flow:
 
 ### Chat
 
-The web chat supports direct conversations between approved active non-admin
-users across hatcheries. Conversations with administrators use shared
-HydroSense Team threads, which all approved active admins can read and answer;
-admins cannot read other users' direct conversations. Disabled chat blocks
-sending only. Pending, rejected and inactive accounts cannot access chat or
-appear as contacts. Sending is limited to 20 messages per minute per user.
-In the admin web view, team conversations appear in the list after their first
-message; admins can still start a conversation by searching for the user.
+Web and mobile chat support private direct conversations between individual
+approved active accounts, including administrators. Only the two participants
+can access a direct conversation. Previous shared HydroSense Team conversations
+remain read-only and visible only to their original account owner; their
+messages are retained. Empty Team conversations are hidden. Disabled chat
+blocks sending only. Pending, rejected and inactive accounts cannot access
+chat or appear as contacts. Sending is limited to 20 messages per minute per user.
 
 The chat migration adds `profiles.chat_enabled`, `chat_threads`,
 `chat_messages`, and per-user `chat_read_receipts`. Participant and sender
 references are set to null on deletion, preserving messages as “Deleted user”.
 Thread and message reads are protected by RLS; mutations use authenticated
 database functions that enforce access, eligibility, the 600-character limit,
-rate limits, and atomic admin audit entries. The web client polls every ten
-seconds. Chat is not available in demo mode or the mobile app.
+rate limits, and atomic admin audit entries. Both clients poll every ten
+seconds. Chat is not available in demo mode.
 
-Apply `20261122220000_chat.sql` once to the target database using the team's
-normal migration process, then deploy the updated Edge Function and web app.
-Do not run the migration on a shared database without authorization. The
+Apply the chat migrations, including `20261130140000_private_account_chats.sql`,
+using the team's normal migration process, then distribute the updated clients.
+Older clients cannot start the new private administrator conversations. The
 `POST /v1/chat/threads/:id/read` endpoint accepts `{ "messageId": "<uuid>" }`
 to mark messages through the last message actually displayed.
 
@@ -209,10 +208,16 @@ local Supabase Postgres image:
 docker run --name hydrosense-chat-test -e POSTGRES_PASSWORD=local-test-only -d public.ecr.aws/supabase/postgres:17.12.0.000
 docker exec hydrosense-chat-test pg_isready -U postgres
 docker cp backend\supabase\migrations\20261122220000_chat.sql hydrosense-chat-test:/tmp/hydrosense-chat-migration.sql
-Get-Content -Raw backend\tests\chat.integration.sql | docker exec -i hydrosense-chat-test psql -U postgres -d postgres
+Get-Content -Raw backend\tests\chat.integration.sql | docker exec -i hydrosense-chat-test psql -U supabase_admin -d postgres
 docker stop hydrosense-chat-test
 docker rm hydrosense-chat-test
 ```
+
+The private-chat integration test also loads
+`20261130140000_private_account_chats.sql` as
+`/tmp/hydrosense-private-chat-migration.sql` before running
+`backend/tests/chat-private.integration.sql`. Run it in an isolated database
+with a PostgreSQL role allowed to `SET ROLE authenticated`.
 
 Wait until `pg_isready` reports that the new container is accepting connections
 before running the test. The test creates temporary fixtures in a transaction

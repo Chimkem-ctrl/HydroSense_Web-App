@@ -1,7 +1,6 @@
 export * from './types';
 export * from './roles';
 export * from './activity';
-export * from './chat';
 export * from './hatcheries';
 export * from './deviceTelemetry';
 export * from './phone';
