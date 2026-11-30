@@ -1,7 +1,7 @@
 import type { ChangeEvent } from 'react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, addressBarangays, addressCities, formatSignupAddress, formatSignupPhone } from '@hydrosense/shared';
+import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, SIGNUP_TERMS, addressBarangays, addressCities, formatSignupAddress, formatSignupPhone } from '@hydrosense/shared';
 import type { PhoneCountryCode } from '@hydrosense/shared';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
@@ -278,7 +278,7 @@ export default function SignUpPage() {
           </div>
           {form.errors.termsAccepted && <span className="field-error" id="terms-error" role="alert">{form.errors.termsAccepted}</span>}
         </div>
-        <PrimaryButton type="submit" loading={form.isSubmitting} className="signup-submit">
+        <PrimaryButton type="submit" loading={form.isSubmitting} disabled={!form.values.termsAccepted} className="signup-submit">
           Sign up
         </PrimaryButton>
         {form.statusMessage && <p className="form-status" role="alert">{form.statusMessage}</p>}
@@ -292,12 +292,11 @@ export default function SignUpPage() {
         }}>
           <section className="terms-modal glass-panel" role="dialog" aria-modal="true" aria-labelledby="terms-title">
             <h2 id="terms-title">Terms and Conditions</h2>
-            <p>
-              This is a demonstration application. Account details and password hashes are saved in
-              this browser only. There is no server-side authentication or account recovery. Do not enter real
-              passwords or sensitive personal information.
-            </p>
-            <button className="secondary-button" type="button" onClick={() => setShowTerms(false)}>Close</button>
+            {SIGNUP_TERMS.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+            <div className="terms-actions">
+              <button className="secondary-button" type="button" onClick={() => setShowTerms(false)}>Close</button>
+              <button className="primary-button" type="button" onClick={() => { form.setField('termsAccepted', true); setShowTerms(false); }}>I agree</button>
+            </div>
           </section>
         </div>,
         document.body,
