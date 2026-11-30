@@ -28,12 +28,13 @@ export default function HistoryPage() {
   useEffect(() => setPage(0), [tankId]);
   const query = useQuery({
     queryKey: ['history', tankId, from, to],
-    queryFn: () => loadAllReadings(api, {
+    queryFn: ({ signal }) => loadAllReadings(api, {
       tankId,
       from: `${from}T00:00:00+08:00`,
       to: `${to}T23:59:59.999+08:00`,
-    }),
+    }, { signal }),
     enabled: Boolean(tankId) && validRange,
+    staleTime: 60_000,
   });
   const rows = useMemo(() => {
     const filtered = (query.data?.rows ?? []).filter((row) => parameter === 'all' || Number.isFinite(parameterValue(row, parameter)));

@@ -24,6 +24,7 @@ export class HttpApiClient implements HydroSenseApi {
         },
       });
     } catch (error) {
+      if (init?.signal?.aborted) throw error;
       console.error('HydroSense API connection failed.', error);
       throw new Error('Unable to connect. Check your connection and try again.');
     }
@@ -38,13 +39,14 @@ export class HttpApiClient implements HydroSenseApi {
     try {
       return await response.json() as T;
     } catch (error) {
+      if (init?.signal?.aborted) throw error;
       console.error(`HydroSense API returned invalid JSON: ${path.split('?')[0]}`, error);
       throw new Error('Unable to load data. Please try again.');
     }
   }
 
-  private async requestList<T>(path: string): Promise<T[]> {
-    const result = await this.request<unknown>(path);
+  private async requestList<T>(path: string, init?: RequestInit): Promise<T[]> {
+    const result = await this.request<unknown>(path, init);
     if (result === null || result === undefined) return [];
     if (!Array.isArray(result)) {
       console.error(`HydroSense API returned an invalid list: ${path.split('?')[0]}`);
@@ -66,9 +68,9 @@ export class HttpApiClient implements HydroSenseApi {
     const params = new URLSearchParams({ changed_by: changedBy });
     return this.request<void>(`/v1/tanks/${encodeURIComponent(tankId)}?${params}`, { method: 'DELETE' });
   }
-  listReadings(query: ReadingQuery = {}) {
+  listReadings(query: ReadingQuery = {}, options?: { signal?: AbortSignal }) {
     const params = new URLSearchParams(Object.entries(query).filter(([, value]) => value !== undefined).map(([key, value]) => [key, String(value)]));
-    return this.requestList<Reading>(`/v1/readings${params.size ? `?${params}` : ''}`);
+    return this.requestList<Reading>(`/v1/readings${params.size ? `?${params}` : ''}`, options);
   }
   getLatestReading(tankId: string) { return this.request<Reading | null>(`/v1/tanks/${encodeURIComponent(tankId)}/readings/latest`); }
   listDeviceStatuses() { return this.requestList<import('../types').DeviceStatus>('/v1/devices/status'); }

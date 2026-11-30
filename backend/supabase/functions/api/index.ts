@@ -588,7 +588,7 @@ Deno.serve(async (request) => {
       if (parameter && parameter !== "all" && !Object.hasOwn(columns, parameter)) return json({ error: "Invalid parameter." }, 400);
       const requestedLimit = Number(url.searchParams.get("limit") ?? 500);
       const limit = Number.isFinite(requestedLimit) ? Math.min(2000, Math.max(1, Math.trunc(requestedLimit))) : 500;
-      let query = admin.from("readings").select("*");
+      let query = admin.from("readings").select("id,tank_id,timestamp,temperature,do_mg_l,ph,ec_u_s_cm,salinity_ppm,tds_ppm,do_saturation_pct,do_probe_temperature");
       if (url.searchParams.get("tankId")) query = query.eq("tank_id", url.searchParams.get("tankId"));
       if (url.searchParams.get("from")) query = query.gte("timestamp", url.searchParams.get("from"));
       if (url.searchParams.get("to")) query = query.lte("timestamp", url.searchParams.get("to"));
@@ -658,7 +658,7 @@ Deno.serve(async (request) => {
 
     if (action.startsWith("/v1/tanks/") && action.endsWith("/readings/latest") && request.method === "GET") {
       const tankId = decodeURIComponent(action.split("/")[3]);
-      const { data, error } = await admin.from("readings").select("*").eq("tank_id", tankId).order("timestamp", { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await admin.from("readings").select("id,tank_id,timestamp,temperature,do_mg_l,ph,ec_u_s_cm,salinity_ppm,tds_ppm,do_saturation_pct,do_probe_temperature").eq("tank_id", tankId).order("timestamp", { ascending: false }).limit(1).maybeSingle();
       if (error) return serverError(error);
       return json(data ? {
         id: data.id,
@@ -767,7 +767,7 @@ Deno.serve(async (request) => {
     }
 
     if (action === "/v1/alerts" && request.method === "GET") {
-      let query = admin.from("alerts").select("*");
+      let query = admin.from("alerts").select("id,tank_id,parameter,value,threshold,severity,status,created_at,acknowledged_by,acknowledged_at,note");
       if (url.searchParams.get("tank_id")) query = query.eq("tank_id", url.searchParams.get("tank_id"));
       const { data, error } = await query.order("created_at", { ascending: false });
       if (error) return serverError(error);

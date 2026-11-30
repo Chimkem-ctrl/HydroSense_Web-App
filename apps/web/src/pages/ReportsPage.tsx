@@ -74,7 +74,7 @@ export default function ReportsPage() {
   const canViewValidation = can(role, 'validation');
   const canViewCalibration = can(role, 'calibration');
   const [type, setType] = useState<ExportType>('readings');
-  const [selectedTankIds, setSelectedTankIds] = useState<string[]>([]);
+  const [selectedTankIds, setSelectedTankIds] = useState<string[]>(() => tankId ? [tankId] : []);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filterPosition, setFilterPosition] = useState<FilterPopoverPosition | null>(null);
   const [from, setFrom] = useState(() => getManilaDateString(new Date(Date.now() - 7 * 86_400_000)));
@@ -149,26 +149,30 @@ export default function ReportsPage() {
       document.removeEventListener('keydown', closeOnEscape);
     };
   }, [filtersOpen]);
-  const dataQuery = useQuery({
-    queryKey: ['report-data', role, hatchery, from, to],
+  const dataQuery = useQuery<ReportData & { truncated: boolean }>({
+    queryKey: ['report-data', role, hatchery, from, to, selectedTankIds, tankId],
     enabled: validRange,
     staleTime: 60_000,
-    queryFn: async (): Promise<ReportData & { truncated: boolean }> => {
+    placeholderData: (previous) => previous,
+    queryFn: async ({ signal }): Promise<ReportData & { truncated: boolean }> => {
       const tanks = (await api.listTanks()).filter((tank) => tankInHatchery(tank, hatchery));
       if (!tanks.length) {
         return { tanks, readings: [], alerts: [], thresholds: [], advisories: {}, activityLogs: [], calibrationLogs: [], validationRows: [], deviceStatuses: [], truncated: false };
       }
+      const selected = selectedTankIds.filter((id) => tanks.some((tank) => tank.id === id));
+      const ids = selected.length ? selected : tanks.some((tank) => tank.id === tankId) ? [tankId] : [tanks[0].id];
+      const selectedTanks = tanks.filter((tank) => ids.includes(tank.id));
       const [readingGroups, alertGroups, thresholds, activityLogs, calibrationLogs, validationGroups] = await Promise.all([
-        Promise.all(tanks.map((tank) => loadAllReadings(api, {
+        Promise.all(selectedTanks.map((tank) => loadAllReadings(api, {
           tankId: tank.id,
           from: manilaStart(from),
           to: manilaEnd(to),
-        }))),
-        Promise.all(tanks.map((tank) => api.listAlerts(tank.id))),
+        }, { signal }))),
+        Promise.all(selectedTanks.map((tank) => api.listAlerts(tank.id))),
         api.listThresholds(),
         api.listActivityLogs(),
         canViewCalibration ? api.listCalibrationLogs() : Promise.resolve([]),
-        canViewValidation ? Promise.all(tanks.map((tank) => api.listValidationRows(tank.id))) : Promise.resolve([]),
+        canViewValidation ? Promise.all(selectedTanks.map((tank) => api.listValidationRows(tank.id))) : Promise.resolve([]),
       ]);
       const readings = readingGroups.flatMap(({ rows }) => rows);
       const alerts = alertGroups.flat();
@@ -227,11 +231,12 @@ export default function ReportsPage() {
     };
   }, [filtersOpen, dataQuery.data]);
   const reportId = useMemo(() => generateReportId(), [from, hatchery, role, sections, selectedTankIds, tankId, to, userName]);
+  const availableTanks = (dataQuery.data?.tanks ?? []).filter((tank) => tankInHatchery(tank, hatchery));
+  const selected = selectedTankIds.filter((id) => availableTanks.some((tank) => tank.id === id));
+  const selectedIds = selected.length ? selected : availableTanks.some((tank) => tank.id === tankId) ? [tankId] : availableTanks[0] ? [availableTanks[0].id] : [];
   const model = useMemo(() => {
-    if (!validRange || !dataQuery.data) return null;
-    const availableTanks = dataQuery.data.tanks.filter((tank) => tankInHatchery(tank, hatchery));
-    const selected = selectedTankIds.filter((id) => availableTanks.some((tank) => tank.id === id));
-    const ids = selected.length ? selected : availableTanks.some((tank) => tank.id === tankId) ? [tankId] : availableTanks[0] ? [availableTanks[0].id] : [];
+    if (!validRange || !dataQuery.data || dataQuery.isPlaceholderData) return null;
+    const ids = selectedIds;
     if (!ids.length) return null;
     const siteData = {
       ...dataQuery.data,
@@ -246,7 +251,7 @@ export default function ReportsPage() {
       format: 'pdf',
       generatedBy: { name: userName, role },
     }, siteData, undefined, reportId);
-  }, [dataQuery.data, from, hatchery, reportId, role, sections, selectedTankIds, tankId, to, userName, validRange]);
+  }, [dataQuery.data, dataQuery.isPlaceholderData, from, hatchery, reportId, role, sections, selectedTankIds, tankId, to, userName, validRange]);
   const rows = useMemo((): unknown[][] => {
     if (!model) return [];
     const site = (id: string) => model.tanks.find((tank) => tank.id === id)?.site ?? '';
@@ -340,10 +345,10 @@ export default function ReportsPage() {
           </div>
         </section>
         <section className="card stack dash-card dash-report-preview print-preview" aria-labelledby="report-preview-title">
-          {dataQuery.data?.truncated && <p className="small muted">Showing the most recent {dataQuery.data.readings.length} readings. Narrow the date range for the full set.</p>}
+          {!dataQuery.isPlaceholderData && dataQuery.data?.truncated && <p className="small muted">Showing the most recent {dataQuery.data.readings.length} readings. Narrow the date range for the full set.</p>}
           <div className="dash-report-preview-header">
             <h2 id="report-preview-title" className="card-title">Report Preview</h2>
-            {canExport && model && <button className="button button-primary button-soft-action" type="button" onClick={() => { saveReportMetadata(model, 'pdf'); window.print(); }}><Printer size={18} aria-hidden="true" />Print / Save PDF</button>}
+            {canExport && model && <button className="button button-primary button-soft-action" type="button" disabled={dataQuery.isFetching || dataQuery.isError} onClick={() => { saveReportMetadata(model, 'pdf'); window.print(); }}><Printer size={18} aria-hidden="true" />Print / Save PDF</button>}
           </div>
           {!validRange ? <EmptyState>Enter a valid start and end date.</EmptyState> : dataQuery.isLoading || dataQuery.isFetching ? <LoadingState label="Preparing report..." /> : dataQuery.isError ? <ErrorState error={dataQuery.error} onRetry={() => void dataQuery.refetch()} /> : !model ? <EmptyState>No tanks are available for the selected hatchery.</EmptyState> : (
             <div className="dash-report-body">
@@ -443,9 +448,9 @@ export default function ReportsPage() {
               <fieldset className="dash-report-filter-group">
                 <legend>Tanks</legend>
                 <div className="dash-report-options dash-report-tank-options">
-                  {(dataQuery.data?.tanks ?? []).filter((tank) => tankInHatchery(tank, hatchery)).map((tank) => (
+                  {availableTanks.map((tank) => (
                     <label className="dash-report-option" key={tank.id}>
-                      <input type="checkbox" checked={Boolean(model?.tanks.some((item) => item.id === tank.id))} disabled={model?.tanks.length === 1 && model.tanks[0].id === tank.id} onChange={(event) => setSelectedTankIds(event.target.checked ? [...(model?.tanks.map((item) => item.id) ?? []), tank.id] : (model?.tanks.map((item) => item.id) ?? []).filter((id) => id !== tank.id))} />
+                      <input type="checkbox" checked={selectedIds.includes(tank.id)} disabled={selectedIds.length === 1 && selectedIds[0] === tank.id} onChange={(event) => setSelectedTankIds(event.target.checked ? [...selectedIds, tank.id] : selectedIds.filter((id) => id !== tank.id))} />
                       <span>{tank.name}</span>
                     </label>
                   ))}

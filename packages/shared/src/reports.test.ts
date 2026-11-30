@@ -41,6 +41,18 @@ describe('report date ranges', () => {
 });
 
 describe('loadAllReadings', () => {
+  it('cancels an in-flight page and does not request another', async () => {
+    const controller = new AbortController();
+    const listReadings = vi.fn((_query, options: { signal: AbortSignal }) => new Promise<never>((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+    }));
+    const request = loadAllReadings({ listReadings }, { tankId: 'tank-a', from: spec.from, to: spec.to }, { signal: controller.signal });
+    controller.abort();
+    await expect(request).rejects.toMatchObject({ name: 'AbortError' });
+    expect(listReadings).toHaveBeenCalledOnce();
+    expect(listReadings.mock.calls[0][1].signal).toBe(controller.signal);
+  });
+
   it('publishes the first full page before loading the remainder and stops after cancellation', async () => {
     const page = Array.from({ length: 1000 }, (_, index) => ({
       ...data.readings[0],
