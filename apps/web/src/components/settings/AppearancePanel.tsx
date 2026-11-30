@@ -9,7 +9,7 @@ const OPTIONS: { value: ThemeChoice; label: string }[] = [
 export function AppearancePanel() {
   const { choice, setChoice } = useTheme();
   return (
-    <section id="appearance" className="card profile-preferences" aria-labelledby="appearance-title">
+    <section id="appearance" className="card glass profile-preferences" aria-labelledby="appearance-title">
       <div className="profile-panel-heading"><h2 id="appearance-title">Appearance</h2></div>
       <fieldset className="profile-theme">
         <legend className="sr-only">Theme</legend>

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Esp32Setup } from './Esp32Setup';
 
@@ -10,17 +10,21 @@ afterEach(() => {
 });
 
 describe('ESP32 setup', () => {
-  it('starts collapsed and shows the selected Hardware ID', () => {
+  it('shows the setup steps and selected Hardware ID by default', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
-    const { rerender } = render(<Esp32Setup deviceId="HS-001" />);
-    const toggle = screen.getByRole('button', { name: 'ESP32 Setup' });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('HS-001')).not.toBeInTheDocument();
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'true');
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
-    expect(screen.getByText('HS-001')).toBeInTheDocument();
+    const { container, rerender } = render(<Esp32Setup deviceId="HS-001" />);
+    expect(screen.getByRole('heading', { name: 'ESP32 Setup' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
+    const steps = screen.getAllByRole('listitem');
+    expect(steps).toHaveLength(3);
+    expect(within(steps[1]).getByText(/Hardware ID:/)).toHaveTextContent('HS-001');
+    const copyButton = within(steps[1]).getByRole('button', { name: 'Copy Hardware ID' });
+    expect(copyButton.querySelector('svg')).toBeInTheDocument();
+    expect(copyButton).not.toHaveTextContent('Copy');
+    expect(container.querySelector('.esp32-hardware-chip')).not.toBeInTheDocument();
+    expect(within(steps[2]).getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
     rerender(<Esp32Setup deviceId="HS-002" />);
     expect(screen.getByText('HS-002')).toBeInTheDocument();
     expect(screen.queryAllByRole('textbox')).toHaveLength(0);
@@ -31,15 +35,18 @@ describe('ESP32 setup', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     const { unmount } = render(<Esp32Setup deviceId="HS-001" />);
-    fireEvent.click(screen.getByRole('button', { name: 'ESP32 Setup' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy Hardware ID' })); });
     expect(writeText).toHaveBeenCalledWith('HS-001');
-    expect(screen.getByRole('button', { name: 'Copied!' })).toHaveTextContent('Copied!');
-    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('Copied!');
+    const copiedButton = screen.getByRole('button', { name: 'Copy Hardware ID' });
+    const copiedFeedback = screen.getByText('Copied!');
+    expect(copiedButton.querySelector('svg')).toBeInTheDocument();
+    expect(copiedFeedback.querySelector('svg')).toBeInTheDocument();
+    expect(copiedFeedback.previousElementSibling).toBe(copiedButton);
+    expect(copiedFeedback).toHaveAttribute('aria-live', 'polite');
     act(() => vi.advanceTimersByTime(1_000));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copied!' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy Hardware ID' })); });
     act(() => vi.advanceTimersByTime(1_000));
-    expect(screen.getByRole('button', { name: 'Copied!' })).toBeInTheDocument();
+    expect(screen.getByText('Copied!')).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(800));
     expect(screen.getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy Hardware ID' })); });
@@ -52,7 +59,6 @@ describe('ESP32 setup', () => {
     let finishCopy!: () => void;
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn(() => new Promise<void>((resolve) => { finishCopy = resolve; })) } });
     const { rerender } = render(<Esp32Setup deviceId="HS-001" />);
-    fireEvent.click(screen.getByRole('button', { name: 'ESP32 Setup' }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy Hardware ID' }));
     rerender(<Esp32Setup deviceId="HS-002" />);
     await act(async () => { finishCopy(); });
@@ -64,7 +70,6 @@ describe('ESP32 setup', () => {
     vi.useFakeTimers();
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
     const { rerender } = render(<Esp32Setup deviceId="HS-001" />);
-    fireEvent.click(screen.getByRole('button', { name: 'ESP32 Setup' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy Hardware ID' })); });
     rerender(<Esp32Setup deviceId="HS-002" />);
     rerender(<Esp32Setup deviceId="HS-001" />);
@@ -75,9 +80,9 @@ describe('ESP32 setup', () => {
   it('opens the setup page without a Hardware ID', () => {
     const page = { opener: window } as Window;
     const open = vi.spyOn(window, 'open').mockReturnValue(page);
-    render(<Esp32Setup />);
-    fireEvent.click(screen.getByText('ESP32 Setup'));
+    const { container } = render(<Esp32Setup />);
     expect(screen.queryByRole('button', { name: 'Copy Hardware ID' })).not.toBeInTheDocument();
+    expect(container.querySelector('.esp32-setup-panel')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Open ESP32 Setup Page' }));
     expect(open).toHaveBeenCalledWith('http://192.168.4.1', '_blank');
     expect(page.opener).toBeNull();
@@ -89,13 +94,12 @@ describe('ESP32 setup', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     vi.stubGlobal('navigator', { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
     render(<Esp32Setup deviceId="HS-001" />);
-    fireEvent.click(screen.getByText('ESP32 Setup'));
     fireEvent.click(screen.getByRole('button', { name: 'Open ESP32 Setup Page' }));
     expect(open).toHaveBeenCalledWith('http://192.168.4.1', '_blank');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not open the setup page.');
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy Hardware ID' })); });
-    expect(screen.getByRole('button', { name: 'Copy Failed' })).toBeInTheDocument();
-    expect(document.querySelector('[aria-live="polite"]')).toHaveTextContent('Copy Failed');
+    expect(screen.getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
+    expect(screen.getByText('Copy Failed')).toHaveAttribute('aria-live', 'polite');
     act(() => vi.advanceTimersByTime(1_800));
     expect(screen.getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
   });
