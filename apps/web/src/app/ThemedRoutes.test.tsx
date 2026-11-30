@@ -895,6 +895,7 @@ describe('themed dashboard routes', () => {
 
   it.each(['operator', 'manager', 'admin'] as const)('shows profile sections and unavailable actions for %s', async (role) => {
     signInAs(role, '+639175550100');
+    vi.spyOn(authService, 'getProfileSite').mockResolvedValue('Camiguin, Sagay Multispecies Hatchery');
     vi.spyOn(api, 'listTanks').mockResolvedValue([
       { id: 'tank-one-id', name: 'Tank 01', site: 'Camiguin, Sagay Multispecies Hatchery', rearingStartDate: '2026-01-01', deviceId: 'HS-001' },
       { id: 'tank-two-id', name: 'Tank 02', site: 'Camiguin, Sagay Multispecies Hatchery', rearingStartDate: '2026-01-01', deviceId: 'HS-002' },
@@ -902,17 +903,35 @@ describe('themed dashboard routes', () => {
     window.history.replaceState({}, '', '/profile');
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
+    await screen.findByLabelText('Tank');
     const profileDetails = container.querySelector('.profile-group-main .profile-details')!;
     const phone = within(profileDetails as HTMLElement).getByText('Phone').parentElement!;
     expect(phone).toHaveClass('profile-contact');
     expect(phone.nextElementSibling).toHaveClass('profile-contact');
     expect(phone.nextElementSibling).toHaveTextContent('Email');
-    expect(Array.from(container.querySelectorAll('.profile-layout > section')).map((section) => section.id))
-      .toEqual(['profile', 'alerts', 'appearance', 'device-maintenance', ...(role === 'operator' ? [] : ['esp32-setup'])]);
+    expect(Array.from(container.querySelector('.profile-layout')!.children).map((child) => child.id || 'profile-settings'))
+      .toEqual(['profile', 'profile-settings', ...(role === 'operator' ? [] : ['esp32-setup']), 'device-maintenance']);
+    const settings = container.querySelector('.profile-layout > .profile-settings')!;
+    expect(settings).not.toHaveClass('card');
+    expect(settings.children).toHaveLength(2);
+    expect(Array.from(settings.children).every((section) => section.tagName === 'SECTION')).toBe(true);
+    expect(Array.from(settings.children).map((section) => section.id)).toEqual(['alerts', 'appearance']);
+    expect(Array.from(settings.children).map((section) => section.classList.contains('card') && section.classList.contains('glass')))
+      .toEqual([true, true]);
+    if (role !== 'operator') {
+      const setup = screen.getByRole('region', { name: 'ESP32 Setup' });
+      expect(setup).toHaveClass('esp32-setup');
+      const steps = within(setup).getAllByRole('listitem');
+      expect(steps).toHaveLength(3);
+      expect(within(steps[1]).getByText(/Hardware ID:/)).toHaveTextContent('HS-001');
+      expect(within(steps[1]).getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
+      expect(within(steps[2]).getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
+      expect(setup.querySelector('.esp32-setup-panel')).not.toBeInTheDocument();
+    }
     for (const name of ['Profile', 'Alert Notifications', 'Appearance', 'Device Maintenance']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
-    expect(screen.getByText(/Push alerts are available in the Android app/)).toBeInTheDocument();
+    expect(screen.getByText('Push alerts are available in the Android app when notifications are enabled.')).toBeInTheDocument();
     expect(screen.queryByText('Email alerts')).not.toBeInTheDocument();
     expect(screen.queryByText(/valid for sms/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Phone on file:/)).not.toBeInTheDocument();
@@ -1020,8 +1039,12 @@ describe('themed dashboard routes', () => {
     window.history.replaceState({}, '', '/profile');
     render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
-    if (role === 'operator') expect(screen.queryByRole('region', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
-    else expect(screen.getByRole('link', { name: 'Configure ESP32' })).toHaveAttribute('href', 'http://192.168.4.1');
+    if (role === 'operator') {
+      expect(screen.queryByRole('region', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Open ESP32 Setup Page' })).not.toBeInTheDocument();
+    } else {
+      expect(screen.getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
+    }
     expect(screen.queryByLabelText('Tank ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Wi-Fi password')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Tanks & System Health' }));
