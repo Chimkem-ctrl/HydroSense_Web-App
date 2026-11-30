@@ -4,7 +4,7 @@ import * as Notifications from 'expo-notifications';
 import type { Role } from '@hydrosense/shared';
 import { useTheme } from '../theme';
 import { Button } from './ui';
-import { getPushErrorMessage, PushSettingsRequiredError, registerAndroidPush } from '../services/pushNotifications';
+import { getPushErrorMessage, PushDevelopmentBuildRequiredError, PushSettingsRequiredError, registerAndroidPush } from '../services/pushNotifications';
 
 export function AlertPreferenceControls() {
   const { colors } = useTheme();
@@ -32,7 +32,7 @@ export function AlertPreferenceControls() {
       if (active.current) setMessage('Push notifications are enabled for this device.');
     } catch (error) {
       if (active.current) {
-        console.error('Could not enable push notifications after returning from settings.', error);
+        if (!(error instanceof PushDevelopmentBuildRequiredError)) console.error('Could not enable push notifications after returning from settings.', error);
         setMessage(getPushErrorMessage(error));
       }
     } finally {
@@ -59,7 +59,7 @@ export function AlertPreferenceControls() {
           if (active.current) setMessage('Could not open phone settings. Please open them manually.');
         }
       } else {
-        console.error('Could not enable push notifications.', error);
+        if (!(error instanceof PushDevelopmentBuildRequiredError)) console.error('Could not enable push notifications.', error);
         setMessage(getPushErrorMessage(error));
       }
     } finally {

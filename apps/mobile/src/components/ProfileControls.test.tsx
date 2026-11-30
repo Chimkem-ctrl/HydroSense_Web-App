@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   SettingsError: class PushSettingsRequiredError extends Error {
     constructor() { super('Enable notifications and Water-quality alerts in phone settings.'); }
   },
+  BuildError: class PushDevelopmentBuildRequiredError extends Error {},
 }));
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
@@ -33,6 +34,7 @@ vi.mock('expo-notifications', () => ({ getPermissionsAsync: state.permission }))
 vi.mock('../services/pushNotifications', () => ({
   registerAndroidPush: state.register,
   PushSettingsRequiredError: state.SettingsError,
+  PushDevelopmentBuildRequiredError: state.BuildError,
   getPushErrorMessage: (error: unknown) => error instanceof state.SettingsError
     ? error.message
     : 'Push notifications are unavailable. Check your connection and try again.',

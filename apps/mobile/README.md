@@ -121,7 +121,8 @@ returning to the app. In My Profile, select Enable push notifications to request
 again or open Android settings when notifications or the Water-quality alerts
 channel are disabled. Return to the app after enabling them to register the device.
 Expo Go and the browser preview do not support this Android remote-push
-setup. A development or production build is required.
+setup. In Expo Go, the app displays a build-required notice instead of attempting
+channel creation or registration. A development or production build is required.
 If registration remains unavailable, check the device's internet connection and
 Google Play services, then retry. Push delivery is not guaranteed until registration
 and the server-side setup below succeed.
