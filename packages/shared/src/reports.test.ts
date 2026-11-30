@@ -41,6 +41,22 @@ describe('report date ranges', () => {
 });
 
 describe('loadAllReadings', () => {
+  it('publishes the first full page before loading the remainder and stops after cancellation', async () => {
+    const page = Array.from({ length: 1000 }, (_, index) => ({
+      ...data.readings[0],
+      id: `recent-${index}`,
+      timestamp: new Date(Date.UTC(2026, 0, 1, 6) - index * 1000).toISOString(),
+    }));
+    const controller = new AbortController();
+    const listReadings = vi.fn().mockResolvedValue(page);
+    const onFirstPage = vi.fn(() => controller.abort());
+    await expect(loadAllReadings({ listReadings }, { tankId: 'tank-a', from: spec.from, to: spec.to }, {
+      signal: controller.signal, onFirstPage,
+    })).rejects.toThrow('cancelled');
+    expect(onFirstPage).toHaveBeenCalledWith(page);
+    expect(listReadings).toHaveBeenCalledOnce();
+  });
+
   it('returns a short first page without requesting another page', async () => {
     const listReadings = vi.fn().mockResolvedValue(data.readings);
     const result = await loadAllReadings({ listReadings }, { tankId: 'tank-a', from: spec.from, to: spec.to });

@@ -1,5 +1,5 @@
 import type { ActivityLog, AdvisoryRuleSettings, AlertItem, CalibrationLog, DashboardUser, ManualEntry, Reading, Tank, Threshold, ValidationRow, ValidationTolerance } from '../types';
-import type { AcknowledgeAlertInput, CreateCalibrationInput, HydroSenseApi, ReadingQuery, SaveReportInput } from './types';
+import type { AcknowledgeAlertInput, CreateCalibrationInput, HardwareDevice, HydroSenseApi, ReadingQuery, SaveReportInput } from './types';
 import { formatTankName } from '../format';
 
 export class HttpApiClient implements HydroSenseApi {
@@ -12,32 +12,51 @@ export class HttpApiClient implements HydroSenseApi {
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
     const token = await this.getAccessToken?.();
-    const response = await fetch(`${this.baseUrl.replace(/\/$/, '')}${path}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(this.apiKey ? { apikey: this.apiKey } : {}),
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...init?.headers,
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl.replace(/\/$/, '')}${path}`, {
+        ...init,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(this.apiKey ? { apikey: this.apiKey } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...init?.headers,
+        },
+      });
+    } catch (error) {
+      console.error('HydroSense API connection failed.', error);
+      throw new Error('Unable to connect. Check your connection and try again.');
+    }
     if (!response.ok) {
       if (response.status === 401 && token) this.onUnauthorized?.(token);
-      const body = await response.text();
-      const requestPath = path.split('?')[0];
-      throw new Error(`HydroSense API ${response.status}${response.statusText ? ` ${response.statusText}` : ''} (${requestPath}): ${body || 'Request failed.'}`);
+      console.error(`HydroSense API request failed (${response.status}): ${path.split('?')[0]}`);
+      if (response.status === 401) throw new Error('Your session has expired. Sign in again.');
+      if (response.status === 403) throw new Error('You do not have permission to do this.');
+      throw new Error('Unable to complete the request. Please try again.');
     }
     if (response.status === 204) return undefined as T;
-    return response.json() as Promise<T>;
+    try {
+      return await response.json() as T;
+    } catch (error) {
+      console.error(`HydroSense API returned invalid JSON: ${path.split('?')[0]}`, error);
+      throw new Error('Unable to load data. Please try again.');
+    }
   }
 
   private async requestList<T>(path: string): Promise<T[]> {
     const result = await this.request<unknown>(path);
     if (result === null || result === undefined) return [];
-    if (!Array.isArray(result)) throw new Error(`HydroSense API returned an invalid list for ${path}.`);
+    if (!Array.isArray(result)) {
+      console.error(`HydroSense API returned an invalid list: ${path.split('?')[0]}`);
+      throw new Error('Unable to load data. Please try again.');
+    }
     return result as T[];
   }
 
+  listHardwareDevices() { return this.requestList<HardwareDevice>('/v1/hardware-inventory'); }
+  registerHardware(device: Pick<HardwareDevice, 'deviceId' | 'name'>) {
+    return this.request<HardwareDevice>('/v1/hardware-inventory', { method: 'POST', body: JSON.stringify(device) });
+  }
   async listTanks() { return (await this.requestList<Tank>('/v1/tanks')).map((tank) => ({ ...tank, name: formatTankName(tank.name) })); }
   async createTank(tank: Omit<Tank, 'id'>, changedBy: string) {
     const created = await this.request<Tank>('/v1/tanks', { method: 'POST', body: JSON.stringify({ ...tank, changedBy }) });

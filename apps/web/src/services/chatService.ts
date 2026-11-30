@@ -27,19 +27,30 @@ async function request<T>(path: string, method = 'GET', body?: object): Promise<
   const token = getApiAccessToken();
   if (!token) throw new Error('Your session has expired. Sign in again.');
   if (!apiKey) throw new Error('Supabase publishable key is not configured.');
-  const response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
-    method,
-    headers: { apikey: apiKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
-  const result: unknown = await response.json();
+  let response: Response;
+  try {
+    response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
+      method,
+      headers: { apikey: apiKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch (error) {
+    console.error('Chat connection failed.', error);
+    throw new Error('Unable to connect. Check your connection and try again.');
+  }
   if (response.status === 401) signOutIfTokenMatches(token);
   if (!response.ok) {
-    const message = typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
-      ? result.error : `Chat request failed (HTTP ${response.status}).`;
-    throw new Error(message);
+    console.error(`Chat request failed (HTTP ${response.status}).`);
+    if (response.status === 401) throw new Error('Your session has expired. Sign in again.');
+    if (response.status === 403) throw new Error('You do not have permission to do this.');
+    throw new Error('Unable to load chat. Please try again.');
   }
-  return result as T;
+  try {
+    return await response.json() as T;
+  } catch (error) {
+    console.error('Chat returned an invalid response.', error);
+    throw new Error('Unable to load chat. Please try again.');
+  }
 }
 
 export const chatService = {

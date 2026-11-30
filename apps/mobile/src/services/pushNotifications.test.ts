@@ -49,6 +49,63 @@ it('reports denied notification permissions without registering', async () => {
   expect(mocks.register).not.toHaveBeenCalled();
 });
 
+it('retries temporary push service failures before registering', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.token.mockRejectedValueOnce(new Error('java.io.IOException: SERVICE_NOT_AVAILABLE'))
+      .mockRejectedValueOnce(new Error('java.io.IOException: SERVICE_NOT_AVAILABLE'));
+    const { registerAndroidPush } = await import('./pushNotifications');
+    const registration = registerAndroidPush(() => true);
+    await vi.runAllTimersAsync();
+    await registration;
+    expect(mocks.token).toHaveBeenCalledTimes(3);
+    expect(mocks.register).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not retry unrelated errors or expose technical errors to users', async () => {
+  mocks.token.mockRejectedValue(new Error('private technical details'));
+  const { registerAndroidPush, getPushErrorMessage, PushSettingsRequiredError } = await import('./pushNotifications');
+  await expect(registerAndroidPush(() => true)).rejects.toThrow('private technical details');
+  expect(mocks.token).toHaveBeenCalledOnce();
+  expect(getPushErrorMessage(new Error('private technical details'))).toBe('Push notifications are unavailable. Check your connection and try again.');
+  expect(getPushErrorMessage(new PushSettingsRequiredError())).toContain('phone settings');
+});
+
+it('reports a persistent push service failure after the retry limit', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.token.mockRejectedValue(new Error('SERVICE_NOT_AVAILABLE'));
+    const { registerAndroidPush } = await import('./pushNotifications');
+    const result = expect(registerAndroidPush(() => true)).rejects.toThrow('SERVICE_NOT_AVAILABLE');
+    await vi.runAllTimersAsync();
+    await result;
+    expect(mocks.token).toHaveBeenCalledTimes(3);
+    expect(mocks.register).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('stops retrying if the user signs out', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.token.mockRejectedValue(new Error('SERVICE_NOT_AVAILABLE'));
+    const { registerAndroidPush, unregisterAndroidPush } = await import('./pushNotifications');
+    const registration = registerAndroidPush(() => true);
+    await vi.advanceTimersByTimeAsync(0);
+    await unregisterAndroidPush();
+    await vi.runAllTimersAsync();
+    await registration;
+    expect(mocks.token).toHaveBeenCalledOnce();
+    expect(mocks.register).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('requests permission before registering when it can still be prompted', async () => {
   mocks.permission.mockResolvedValue({ status: 'undetermined', canAskAgain: true });
   mocks.requestPermission.mockResolvedValue({ status: 'granted' });

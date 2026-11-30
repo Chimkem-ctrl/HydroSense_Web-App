@@ -183,10 +183,7 @@ export default function ProfilePage() {
             {hatchery && maintenanceTanks.length === 0 && <p className="small muted">No tanks are available for this hatchery.</p>}
           </>}
           <div className="profile-actions">
-            {role === 'operator' ? <>
-              <button className="button" type="button" disabled>Request calibration</button>
-              <button className="button" type="button" disabled>Request reboot</button>
-            </> : <button className="button" type="button" disabled>Reboot device</button>}
+            {role === 'operator' && <button className="button" type="button" disabled>Request calibration</button>}
           </div>
           </div>
         </section>

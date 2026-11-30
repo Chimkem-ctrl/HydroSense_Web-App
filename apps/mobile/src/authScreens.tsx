@@ -96,7 +96,7 @@ export function LoginScreen({ navigation, route }: Props<'Login'>) {
     try {
       const result = await authenticate(API_BASE_URL, API_KEY, email, password);
       if ('status' in result) navigation.navigate('PendingApproval');
-      else await signIn(result.user, result.accessToken);
+      else await signIn(result.user, result.accessToken, result.refreshToken);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'Something went wrong. Please try again.');
     } finally {

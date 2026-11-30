@@ -1,20 +1,20 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import type { Role, Tank } from '@hydrosense/shared';
 import { hatcheryLocations, tankInHatchery } from '@hydrosense/shared';
 import type { HatcheryLocation } from '@hydrosense/shared';
 import { api } from './services/client';
-import { setMobileAccessToken } from './services/client';
-import { clearMobileQueryCache } from './services/queryClient';
+import { setMobileAccessToken, setMobileUnauthorizedHandler } from './services/client';
+import { clearMobileQueryCache, queryClient } from './services/queryClient';
+import { ACCESS_TOKEN_KEY, handleMobileUnauthorized, readSavedTokens, refreshMobileSession, startMobileSession, stopMobileSession } from './services/sessionRefresh';
 import { hatcheryLabel } from './management';
 import { unregisterAndroidPush } from './services/pushNotifications';
 
 const SESSION_KEY = 'hydrosense.mobile.session.v1';
-const ACCESS_TOKEN_KEY = 'hydrosense.mobile.access-token.v1';
 const VALID_ROLES: readonly Role[] = ['operator', 'manager', 'admin'];
 
 export interface MobileUser {
@@ -26,7 +26,7 @@ export interface MobileUser {
 interface SessionValue {
   user: MobileUser | null;
   ready: boolean;
-  signIn: (user: MobileUser, accessToken?: string) => Promise<void>;
+  signIn: (user: MobileUser, accessToken?: string, refreshToken?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -62,6 +62,35 @@ async function clearStoredSession() {
 export function SessionProvider({ children }: PropsWithChildren) {
   const [user, setUser] = useState<MobileUser | null>(null);
   const [ready, setReady] = useState(false);
+  const endingSession = useRef(false);
+  const onRenewed = useCallback(() => {
+    void queryClient.invalidateQueries();
+  }, []);
+  const onInvalid = useCallback(() => {
+    if (endingSession.current) return;
+    endingSession.current = true;
+    void (async () => {
+      try {
+        await stopMobileSession();
+        setMobileAccessToken(null);
+        setUser(null);
+        const results = await Promise.allSettled([clearStoredSession(), clearMobileQueryCache()]);
+        for (const result of results) {
+          if (result.status === 'rejected') console.error('Could not clear the expired mobile session.', result.reason);
+        }
+        Alert.alert('Session expired', 'Please sign in again.');
+      } finally {
+        endingSession.current = false;
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    setMobileUnauthorizedHandler(() => {
+      if (!endingSession.current) handleMobileUnauthorized(onInvalid);
+    });
+    return () => setMobileUnauthorizedHandler(null);
+  }, [onInvalid]);
 
   useEffect(() => {
     let active = true;
@@ -90,7 +119,8 @@ export function SessionProvider({ children }: PropsWithChildren) {
         if (!isStoredSession(parsed)) throw new Error('The saved mobile session has invalid user data or mode.');
         if (!savedToken) throw new Error('The saved API session has no secure access token.');
         if (!active) return;
-        setMobileAccessToken(savedToken);
+        const tokens = readSavedTokens(savedToken);
+        startMobileSession(parsed.user.id, tokens, onRenewed, onInvalid);
         setUser({ id: parsed.user.id, name: parsed.user.name.trim(), role: parsed.user.role });
       } catch (error) {
         console.error('Could not restore the mobile session; the saved session will be cleared.', error);
@@ -111,20 +141,30 @@ export function SessionProvider({ children }: PropsWithChildren) {
     }
     void restoreSession();
     return () => { active = false; };
-  }, []);
+  }, [onInvalid, onRenewed]);
 
-  const signIn = useCallback(async (nextUser: MobileUser, accessToken?: string) => {
+  useEffect(() => {
+    if (Platform.OS === 'web' || !user) return undefined;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshMobileSession();
+    });
+    return () => subscription.remove();
+  }, [user?.id]);
+
+  const signIn = useCallback(async (nextUser: MobileUser, accessToken?: string, refreshToken?: string) => {
     if (!isMobileUser(nextUser)) throw new Error('The sign-in user data is invalid.');
     if (!accessToken?.trim()) throw new Error('The API did not provide a secure access token.');
+    await stopMobileSession();
     await clearMobileQueryCache();
     if (Platform.OS === 'web') {
-      setMobileAccessToken(accessToken ?? null);
+      startMobileSession(nextUser.id, { accessToken, ...(refreshToken?.trim() ? { refreshToken } : {}) }, onRenewed, onInvalid, false);
       setUser(nextUser);
       return;
     }
     try {
-      if (accessToken) await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, accessToken);
-      else await SecureStore.deleteItemAsync(ACCESS_TOKEN_KEY);
+      await SecureStore.setItemAsync(ACCESS_TOKEN_KEY, refreshToken?.trim()
+        ? JSON.stringify({ accessToken, refreshToken })
+        : accessToken);
       await AsyncStorage.setItem(SESSION_KEY, JSON.stringify({ version: 1, mode: 'api', user: nextUser }));
     } catch (error) {
       setMobileAccessToken(null);
@@ -133,27 +173,34 @@ export function SessionProvider({ children }: PropsWithChildren) {
       } catch (clearError) {
         console.error('Could not clean up an incomplete sign-in.', clearError);
       }
-      throw new Error(`Could not securely save the mobile session: ${String(error)}`);
+      console.error('Could not securely save the mobile session.', error);
+      throw new Error('Could not save your sign-in on this device. Please try again.');
     }
-    setMobileAccessToken(accessToken ?? null);
+    startMobileSession(nextUser.id, { accessToken, ...(refreshToken?.trim() ? { refreshToken } : {}) }, onRenewed, onInvalid);
     setUser(nextUser);
-  }, []);
+  }, [onInvalid, onRenewed]);
 
   const signOut = useCallback(async () => {
-    let pushFailure: unknown;
-    if (Platform.OS === 'android') {
-      try {
-        await unregisterAndroidPush();
-      } catch (error) {
-        pushFailure = error;
+    endingSession.current = true;
+    try {
+      let pushFailure: unknown;
+      await stopMobileSession();
+      if (Platform.OS === 'android') {
+        try {
+          await unregisterAndroidPush();
+        } catch (error) {
+          pushFailure = error;
+        }
       }
-    }
-    setMobileAccessToken(null);
-    setUser(null);
-    const results = await Promise.allSettled([clearStoredSession(), clearMobileQueryCache()]);
-    const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
-    if (failures.length || pushFailure) {
-      throw new Error(`Signed out, but cleanup was incomplete: ${[...failures.map((failure) => String(failure.reason)), ...(pushFailure ? ['could not disable push notifications on the server'] : [])].join('; ')}`);
+      setMobileAccessToken(null);
+      setUser(null);
+      const results = await Promise.allSettled([clearStoredSession(), clearMobileQueryCache()]);
+      const failures = results.filter((result): result is PromiseRejectedResult => result.status === 'rejected');
+      if (failures.length || pushFailure) {
+        throw new Error(`Signed out, but cleanup was incomplete: ${[...failures.map((failure) => String(failure.reason)), ...(pushFailure ? ['could not disable push notifications on the server'] : [])].join('; ')}`);
+      }
+    } finally {
+      endingSession.current = false;
     }
   }, []);
 

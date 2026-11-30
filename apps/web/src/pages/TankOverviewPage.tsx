@@ -94,6 +94,7 @@ export default function TankOverviewPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const devices = useDeviceStatuses();
+  const hardware = useQuery({ queryKey: ['hardware-inventory'], queryFn: () => api.listHardwareDevices() });
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1_000);
@@ -105,6 +106,19 @@ export default function TankOverviewPage() {
   const [formError, setFormError] = useState('');
   const [formMessage, setFormMessage] = useState('');
   const [tankToRemove, setTankToRemove] = useState<Tank | null>(null);
+  const [hardwareId, setHardwareId] = useState('');
+  const [newHardwareName, setNewHardwareName] = useState('');
+  const [newHardwareId, setNewHardwareId] = useState('');
+  const availableHardware = (hardware.data ?? []).filter((item) => item.available);
+  const addHardware = useMutation({
+    mutationFn: () => api.registerHardware({ deviceId: newHardwareId.trim(), name: newHardwareName.trim() }),
+    onSuccess: async (device) => {
+      setHardwareId(device.deviceId);
+      setNewHardwareName('');
+      setNewHardwareId('');
+      await queryClient.invalidateQueries({ queryKey: ['hardware-inventory'] });
+    },
+  });
   const query = useQuery({
     queryKey: ['tank-overview'],
     queryFn: async (): Promise<TankSummary[]> => {
@@ -122,11 +136,13 @@ export default function TankOverviewPage() {
       setFormError('');
       setFormMessage(`${tank.name} registered and hardware ${tank.deviceId} linked. ${DATA_MODE === 'mock' ? 'Mock monitoring data is active.' : 'The device will appear online after its first heartbeat.'}`);
       setTankId(tank.id);
+      setHardwareId('');
       setShowRegisterForm(false);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['tank-overview'] }),
         queryClient.invalidateQueries({ queryKey: ['tanks'] }),
         queryClient.invalidateQueries({ queryKey: ['device-status'] }),
+        queryClient.invalidateQueries({ queryKey: ['hardware-inventory'] }),
         queryClient.invalidateQueries({ queryKey: ['latest-reading', tank.id] }),
         queryClient.invalidateQueries({ queryKey: ['audit-logs'] }),
       ]);
@@ -141,6 +157,7 @@ export default function TankOverviewPage() {
         queryClient.invalidateQueries({ queryKey: ['tank-overview'] }),
         queryClient.invalidateQueries({ queryKey: ['tanks'] }),
         queryClient.invalidateQueries({ queryKey: ['device-status'] }),
+        queryClient.invalidateQueries({ queryKey: ['hardware-inventory'] }),
         queryClient.invalidateQueries({ queryKey: ['audit-logs'] }),
       ]);
     },
@@ -163,16 +180,19 @@ export default function TankOverviewPage() {
     const data = new FormData(event.currentTarget);
     setFormMessage('');
     setFormError('');
+    if (!availableHardware.some((item) => item.deviceId === hardwareId)) {
+      setFormError('Select available registered hardware.');
+      return;
+    }
     createTank.mutate({
       tank: {
         name: String(data.get('name')).trim(),
         site: String(data.get('site')).trim(),
         rearingStartDate: String(data.get('rearingStartDate')),
-        deviceId: String(data.get('deviceId')).trim(),
+        deviceId: hardwareId,
       },
       changedBy: userName,
     }, { onError: (error) => setFormError(error.message) });
-    event.currentTarget.reset();
   };
   const removeTank = () => {
     if (!tankToRemove) return;
@@ -197,6 +217,18 @@ export default function TankOverviewPage() {
       {devices.isError && <ErrorState error={devices.error} onRetry={() => void devices.refetch()} />}
       {canManageTanks && showRegisterForm && (
         <section className="card stack">
+          {role === 'admin' && <form className="stack" onSubmit={(event) => {
+            event.preventDefault();
+            addHardware.mutate();
+          }}>
+            <h2 className="card-title">Register hardware</h2>
+            <div className="grid tank-management-fields">
+              <label className="field">Hardware name<input value={newHardwareName} onChange={(event) => setNewHardwareName(event.target.value)} required maxLength={100} /></label>
+              <label className="field">Hardware ID<input value={newHardwareId} onChange={(event) => setNewHardwareId(event.target.value)} required maxLength={100} /></label>
+            </div>
+            <button type="submit" className="button" disabled={addHardware.isPending}>Add hardware</button>
+            {addHardware.isError && <p className="state-error" role="alert">Could not register hardware. Check the ID and try again.</p>}
+          </form>}
           <form className="stack tank-management-form" onSubmit={submitTank}>
             <div className="tank-management-header">
               <div className="tank-management-heading">
@@ -209,8 +241,15 @@ export default function TankOverviewPage() {
               <label className="field">Tank name<input name="name" required maxLength={80} placeholder="Larval Tank C" /></label>
               <label className="field">Hatchery / site<input name="site" required maxLength={120} placeholder="Hatchery name and location" /></label>
               <label className="field">Rearing start date<input name="rearingStartDate" type="date" required /></label>
-              <label className="field">Monitoring hardware ID<input name="deviceId" required maxLength={80} placeholder="HS-MF-003" /></label>
+              <label className="field">Hardware
+                <Select aria-label="Hardware" required value={hardwareId} disabled={hardware.isLoading || hardware.isError} onChange={(event) => setHardwareId(event.target.value)}>
+                  <option value="">Select hardware</option>
+                  {availableHardware.map((device) => <option key={device.deviceId} value={device.deviceId}>{device.name}</option>)}
+                </Select>
+              </label>
             </div>
+            {hardware.isError && <ErrorState error={hardware.error} onRetry={() => void hardware.refetch()} />}
+            {!hardware.isLoading && !hardware.isError && availableHardware.length === 0 && <p className="small muted">No unassigned hardware is available. Ask an administrator to register a device.</p>}
           </form>
           {(query.data?.length ?? 0) >= tierConfig.nodeLimit && <p className="small muted">The configured tier node limit has been reached.</p>}
           {formError && <p className="state-error" role="alert">{formError}</p>}
@@ -237,7 +276,7 @@ export default function TankOverviewPage() {
                     const validStartDate = /^\d{4}-\d{2}-\d{2}$/.test(tank.rearingStartDate) && !Number.isNaN(Date.parse(`${tank.rearingStartDate}T00:00:00+08:00`));
                     const raisingDay = validStartDate ? getRaisingDay(tank.rearingStartDate) : null;
                     return <tr key={tank.id}>
-                      <td><strong>{tank.name}</strong><span className="tank-overview-subtext">{tank.deviceId}</span></td>
+                      <td><strong>{tank.name}</strong><span className="tank-overview-subtext">{hardware.data?.find((device) => device.deviceId === tank.deviceId)?.name ?? tank.deviceId}</span></td>
                       <td>{raisingDay === null ? <span>Invalid rearing start date</span> : <span className="tank-day-progress"><i aria-hidden="true"><b style={{ width: `${raisingDay / 21 * 100}%` }} /></i>{raisingDay} / 21</span>}</td>
                       <td className="table-numeric">{reading ? isValidMeasurement('temperature', reading.temperature) ? reading.temperature.toFixed(1) : 'Check probe' : '—'}</td>
                       <td className="table-numeric">{reading ? isValidMeasurement('do', reading.doMgL) ? reading.doMgL.toFixed(1) : 'Check probe' : '—'}</td>

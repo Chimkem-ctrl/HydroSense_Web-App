@@ -17,6 +17,6 @@ describe('shared HTTP client used by mobile', () => {
   it('surfaces expired sessions instead of returning empty data', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Invalid or expired session.', { status: 401 })));
     const client = new HttpApiClient('https://example.test', () => 'expired');
-    await expect(client.listTanks()).rejects.toThrow('401');
+    await expect(client.listTanks()).rejects.toThrow('Your session has expired. Sign in again.');
   });
 });

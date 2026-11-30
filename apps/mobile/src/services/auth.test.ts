@@ -7,12 +7,12 @@ afterEach(() => vi.unstubAllGlobals());
 describe('mobile API sign-in', () => {
   it('uses the API base path and returns the approved role and token', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      accessToken: 'test-token',
+      accessToken: 'test-token', refreshToken: 'test-refresh',
       user: { id: '123', firstName: 'Test', lastName: 'Manager', role: 'manager' },
     }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
     await expect(authenticate('https://example.test/functions/v1/api/', 'public-key', ' test@example.test ', 'password'))
-      .resolves.toEqual({ accessToken: 'test-token', user: { id: '123', name: 'Test Manager', role: 'manager' } });
+      .resolves.toEqual({ accessToken: 'test-token', refreshToken: 'test-refresh', user: { id: '123', name: 'Test Manager', role: 'manager' } });
     expect(fetchMock).toHaveBeenCalledWith('https://example.test/functions/v1/api/v1/auth/signin', expect.objectContaining({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', apikey: 'public-key' },
@@ -40,6 +40,16 @@ const signup: SignUpValues = {
 };
 
 describe('mobile account request', () => {
+  it('does not expose server or connection details to users', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'private server detail' }), { status: 500 }))
+      .mockRejectedValueOnce(new Error('private network detail')));
+    await expect(authenticate('https://example.test', 'key', 'test@example.test', 'password'))
+      .rejects.toThrow('Unable to complete the request. Please try again.');
+    await expect(authenticate('https://example.test', 'key', 'test@example.test', 'password'))
+      .rejects.toThrow('Unable to connect. Check your connection and try again.');
+  });
+
   it('sends the signup fields and returns the verification email', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: 'verify-email', email: 'jane@example.test' }), { status: 201 }));
     vi.stubGlobal('fetch', fetchMock);

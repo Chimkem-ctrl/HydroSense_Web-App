@@ -44,7 +44,7 @@ import { BlurTargetContext, TabBarVisibleContext } from './components/ui';
 import { SplashGate } from './splashScreen';
 import { ChatScreen } from './ChatScreen';
 import { api, liveClient } from './services/client';
-import { onPushRegistered, registerAndroidPush } from './services/pushNotifications';
+import { getPushErrorMessage, onPushRegistered, registerAndroidPush } from './services/pushNotifications';
 import { queryClient, queryPersister } from './services/queryClient';
 import { canAccess } from './access';
 import type { ThemeMode } from './themePreference';
@@ -214,32 +214,40 @@ function StackAlertLayout({ children }: { children: ReactNode }) {
 
 function AppNavigation() {
   const { colors, mode } = useTheme();
-  const { user, ready, signOut } = useSession();
+  const { user, ready } = useSession();
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const [online, setOnline] = useState(true);
   const [navigationReady, setNavigationReady] = useState(false);
   const [pushError, setPushError] = useState('');
+  const [pushNoticeDismissed, setPushNoticeDismissed] = useState(false);
   const [pushAttempt, setPushAttempt] = useState(0);
+  const wasOnline = useRef(online);
   useEffect(() => NetInfo.addEventListener((state) => setOnline(Boolean(state.isConnected))), []);
-  useEffect(() => onPushRegistered(() => setPushError('')), []);
+  useEffect(() => onPushRegistered(() => { setPushError(''); setPushNoticeDismissed(false); }), []);
   useEffect(() => {
-    if (!user || Platform.OS !== 'android') { setPushError(''); return; }
+    if (!user || Platform.OS !== 'android') { setPushError(''); setPushNoticeDismissed(false); return; }
     let active = true;
     setPushError('');
     void registerAndroidPush(() => active).catch((error: unknown) => {
-      if (active) setPushError(error instanceof Error ? error.message : 'Could not register this device for notifications.');
+      if (active) {
+        console.error('Could not register this device for push notifications.', error);
+        setPushError(getPushErrorMessage(error));
+      }
     });
     return () => { active = false; };
   }, [user?.id, pushAttempt]);
-  async function handleGetStarted() {
-    if (!user) return;
-    try {
-      await signOut();
-    } catch (error) {
-      console.error('Could not fully clear the saved session before sign-in.', error);
-    }
-  }
-  return <SplashGate ready={ready} hasUser={Boolean(user)} onGetStarted={handleGetStarted}><View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colors.canvas }}>
+  useEffect(() => {
+    if (!wasOnline.current && online && pushError) setPushAttempt((value) => value + 1);
+    wasOnline.current = online;
+  }, [online, pushError]);
+  useEffect(() => {
+    if (!pushError || Platform.OS !== 'android') return undefined;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') setPushAttempt((value) => value + 1);
+    });
+    return () => subscription.remove();
+  }, [pushError]);
+  return <SplashGate ready={ready} hasUser={Boolean(user)}><View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colors.canvas }}>
     <BlurTargetView ref={blurTarget} style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]} pointerEvents="none">
       {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.15 }] }]} accessible={false} />}
     </BlurTargetView>
@@ -263,9 +271,10 @@ function AppNavigation() {
       </Stack.Navigator>
     </NavigationContainer>
     <ConnectionNotice online={online} />
-    {user && pushError ? <View accessibilityRole="alert" style={{ padding: 10, backgroundColor: colors.surface }}>
+    {user && pushError && !pushNoticeDismissed ? <View accessibilityRole="alert" style={{ padding: 10, backgroundColor: colors.surface }}>
       <Text style={{ color: colors.critical }}>{pushError}</Text>
       <Pressable accessibilityRole="button" onPress={() => setPushAttempt((value) => value + 1)}><Text style={{ color: colors.teal }}>Retry notifications</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => setPushNoticeDismissed(true)}><Text style={{ color: colors.muted }}>Dismiss</Text></Pressable>
     </View> : null}
     </BlurTargetContext.Provider>
   </View></SplashGate>;

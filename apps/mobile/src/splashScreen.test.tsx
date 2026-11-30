@@ -58,53 +58,30 @@ afterEach(() => {
 });
 
 describe('mobile splash gate', () => {
-  it('disables Get Started until restore completes and waits for its async handler', async () => {
+  it('waits for session restoration before allowing a signed-out user to continue', async () => {
     const app = 'app navigator';
-    let finish = () => {};
-    const onGetStarted = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));
-    const splash = SplashGate({ ready: false, hasUser: false, children: app, onGetStarted });
+    const splash = SplashGate({ ready: false, hasUser: false, children: app });
 
     expect(isValidElement(splash) && splash.type).toBe(SplashScreen);
     expect(isValidElement<{ disabled: boolean }>(splash) && splash.props.disabled).toBe(true);
     vi.advanceTimersByTime(10_000);
     hookState.index = 0;
-    const stillSplash = SplashGate({ ready: true, hasUser: false, children: app, onGetStarted });
+    const stillSplash = SplashGate({ ready: true, hasUser: false, children: app });
     expect(isValidElement(stillSplash) && stillSplash.type).toBe(SplashScreen);
     expect(isValidElement<{ disabled: boolean }>(stillSplash) && stillSplash.props.disabled).toBe(false);
 
-    const starting = isValidElement<{ onGetStarted: () => Promise<void> }>(stillSplash) ? stillSplash.props.onGetStarted() : Promise.resolve();
+    if (isValidElement<{ onGetStarted: () => Promise<void> }>(stillSplash)) await stillSplash.props.onGetStarted();
     hookState.index = 0;
-    const pending = SplashGate({ ready: true, hasUser: false, children: app, onGetStarted });
-    expect(isValidElement<{ disabled: boolean }>(pending) && pending.props.disabled).toBe(true);
-    finish();
-    await starting;
+    expect(SplashGate({ ready: false, hasUser: false, children: app })).not.toBe(app);
     hookState.index = 0;
-    expect(SplashGate({ ready: false, hasUser: false, children: app, onGetStarted })).not.toBe(app);
-    hookState.index = 0;
-    expect(SplashGate({ ready: true, hasUser: false, children: app, onGetStarted })).not.toBe(app);
-    hookState.effects.at(-1)?.();
-    hookState.index = 0;
-    expect(SplashGate({ ready: true, hasUser: false, children: app, onGetStarted })).toBe(app);
-    expect(onGetStarted).toHaveBeenCalledOnce();
+    expect(SplashGate({ ready: true, hasUser: false, children: app })).toBe(app);
   });
 
-  it('waits for the user to clear before mounting, then permits later sign-in', async () => {
+  it('opens a restored session without signing out, and keeps the login screen available after sign-out', () => {
     const app = 'app navigator';
-    const onGetStarted = vi.fn().mockResolvedValue(undefined);
-    const splash = SplashGate({ ready: true, hasUser: true, children: app, onGetStarted });
-    if (isValidElement<{ onGetStarted: () => Promise<void> }>(splash)) await splash.props.onGetStarted();
-
-    hookState.index = 0;
-    const waiting = SplashGate({ ready: true, hasUser: true, children: app, onGetStarted });
-    expect(isValidElement<{ style: object }>(waiting) && waiting.type).toBe('View');
-    expect(isValidElement<{ style: object }>(waiting) && waiting.props.style).toEqual({ flex: 1, backgroundColor: '#123' });
+    expect(SplashGate({ ready: true, hasUser: true, children: app })).toBe(app);
     hookState.effects.at(-1)?.();
     hookState.index = 0;
-    expect(SplashGate({ ready: true, hasUser: false, children: app, onGetStarted })).not.toBe(app);
-    hookState.effects.at(-1)?.();
-    hookState.index = 0;
-    expect(SplashGate({ ready: true, hasUser: false, children: app, onGetStarted })).toBe(app);
-    hookState.index = 0;
-    expect(SplashGate({ ready: true, hasUser: true, children: app, onGetStarted })).toBe(app);
+    expect(SplashGate({ ready: true, hasUser: false, children: app })).toBe(app);
   });
 });

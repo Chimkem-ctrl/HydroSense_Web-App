@@ -12,6 +12,26 @@ afterEach(() => {
 });
 
 describe('mobile pending account review', () => {
+  it('handles unauthorized responses only for the current session', async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 401 }))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; })));
+    const { api, setMobileAccessToken, setMobileUnauthorizedHandler } = await import('./client');
+    const onUnauthorized = vi.fn();
+    setMobileUnauthorizedHandler(onUnauthorized);
+    setMobileAccessToken('old-token');
+    await expect(api.listTanks()).rejects.toThrow('session has expired');
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+    const request = api.listTanks();
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    setMobileAccessToken('new-token');
+    finish(new Response('{}', { status: 401 }));
+    await expect(request).rejects.toThrow('session has expired');
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+    setMobileUnauthorizedHandler(null);
+  });
+
   it('registers a push device with the current session', async () => {
     vi.stubEnv('EXPO_PUBLIC_API_URL', 'https://example.test/api');
     const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ success: true })));
@@ -108,7 +128,7 @@ describe('mobile pending account review', () => {
     vi.stubGlobal('fetch', fetchMock);
     const { getAccountProfile, setMobileAccessToken } = await import('./client');
     setMobileAccessToken('token');
-    await expect(getAccountProfile('1')).rejects.toThrow('JWT expired');
+    await expect(getAccountProfile('1')).rejects.toThrow('Your session has expired. Sign in again.');
     await expect(getAccountProfile('1')).rejects.toThrow('profile was not found');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -131,7 +151,7 @@ describe('mobile pending account review', () => {
       headers: expect.objectContaining({ Authorization: 'Bearer token' }),
       body: JSON.stringify({ status: 'approved', role: 'admin' }),
     }));
-    await expect(reviewPendingAccount('1', null)).rejects.toThrow('Forbidden.');
+    await expect(reviewPendingAccount('1', null)).rejects.toThrow('You do not have permission to do this.');
   });
 
   it('rejects the obsolete demo configuration rather than displaying sample data', async () => {

@@ -30,8 +30,13 @@ vi.mock('react-native', () => ({
   AppState: { addEventListener: (_event: string, listener: (status: string) => void) => { state.appStateListener = listener; return { remove: vi.fn() }; } },
 }));
 vi.mock('expo-notifications', () => ({ getPermissionsAsync: state.permission }));
-vi.mock('../services/pushNotifications', () => ({ registerAndroidPush: state.register, PushSettingsRequiredError: state.SettingsError }));
-vi.mock('lucide-react-native', () => ({ RotateCcw: 'RotateCcw' }));
+vi.mock('../services/pushNotifications', () => ({
+  registerAndroidPush: state.register,
+  PushSettingsRequiredError: state.SettingsError,
+  getPushErrorMessage: (error: unknown) => error instanceof state.SettingsError
+    ? error.message
+    : 'Push notifications are unavailable. Check your connection and try again.',
+}));
 vi.mock('../theme', () => ({ useTheme: () => ({ colors: { ink: '#000', muted: '#777', border: '#c4d2e8' } }) }));
 vi.mock('./ui', () => ({ Button: 'Button' }));
 
@@ -89,7 +94,13 @@ describe('profile controls', () => {
     state.register.mockRejectedValueOnce(new state.SettingsError());
     state.openSettings.mockRejectedValueOnce(new Error('Unavailable'));
     (elements(AlertPreferenceControls(), 'Button')[0].props.onPress as () => void)();
-    await vi.waitFor(() => expect(state.values[1]).toBe('Could not open phone settings: Unavailable'));
+    await vi.waitFor(() => expect(state.values[1]).toBe('Could not open phone settings. Please open them manually.'));
+  });
+
+  it('does not show technical push errors in profile controls', async () => {
+    state.register.mockRejectedValueOnce(new Error('java.io.IOException: SERVICE_NOT_AVAILABLE'));
+    (elements(AlertPreferenceControls(), 'Button')[0].props.onPress as () => void)();
+    await vi.waitFor(() => expect(state.values[1]).toBe('Push notifications are unavailable. Check your connection and try again.'));
   });
 
   it('does not offer Android push on other platforms', () => {
@@ -98,13 +109,12 @@ describe('profile controls', () => {
   });
 
   it.each([
-    ['operator', ['Request calibration', 'Request reboot']],
-    ['manager', ['Reboot device']],
-    ['admin', ['Reboot device']],
+    ['operator', ['Request calibration']],
+    ['manager', []],
+    ['admin', []],
   ] as const)('shows disabled device actions for %s', (role, labels) => {
     const buttons = elements(DeviceMaintenanceControls({ role }), 'Button');
     expect(buttons.map((item) => item.props.label)).toEqual(labels);
     expect(buttons.every((item) => item.props.disabled === true)).toBe(true);
-    expect(buttons.filter((item) => typeof item.props.label === 'string' && item.props.label.toLowerCase().includes('reboot')).every((item) => isValidElement(item.props.icon) && item.props.icon.type === 'RotateCcw')).toBe(true);
   });
 });

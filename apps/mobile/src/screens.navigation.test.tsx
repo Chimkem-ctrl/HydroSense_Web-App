@@ -17,11 +17,14 @@ const state = vi.hoisted(() => ({
   completeCalibrationLog: vi.fn(),
   mutate: vi.fn(),
   setTankId: vi.fn(),
+  setHatchery: vi.fn(),
+  setQueryData: vi.fn(),
   selectedTank: null as null | { id: string; name: string; site: string; deviceId: string; rearingStartDate: string },
   additionalTanks: [] as Array<{ id: string; name: string; site: string; deviceId: string; rearingStartDate: string }>,
   hatchery: 'all',
-  queryOptions: [] as Array<{ queryKey: unknown[]; queryFn: () => Promise<unknown>; enabled?: boolean }>,
+  queryOptions: [] as Array<{ queryKey: unknown[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean }>,
   queryData: {} as Record<string, unknown>,
+  queryLoading: {} as Record<string, boolean>,
   listReadings: vi.fn(),
   shareAsync: vi.fn(),
   writeAsStringAsync: vi.fn(),
@@ -49,19 +52,19 @@ vi.mock('react-native-paper', () => ({ Dialog: { Title: 'DialogTitle', Content: 
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('@react-navigation/bottom-tabs', () => ({ useBottomTabBarHeight: () => 0 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: { queryKey: string[]; queryFn: () => Promise<unknown>; enabled?: boolean }) => {
+  useQuery: (options: { queryKey: string[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean }) => {
     const { queryKey } = options;
     state.queryOptions.push(options);
     state.queries.push(queryKey[0]);
     return queryKey[0] === 'profile'
       ? { data: state.profile, isLoading: false, isError: Boolean(state.profileError), error: state.profileError, refetch: vi.fn() }
-      : { data: state.queryData[queryKey[0]] ?? [], isLoading: false, isError: false, refetch: vi.fn() };
+      : { data: state.queryData[queryKey[0]] ?? [], isLoading: Boolean(state.queryLoading[queryKey[0]]), isError: false, refetch: vi.fn() };
   },
   useMutation: (options: typeof state.mutations[number]) => {
     state.mutations.push(options);
     return { mutate: state.mutate, reset: vi.fn(), isPending: false, isError: false };
   },
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: vi.fn(), setQueryData: state.setQueryData }),
 }));
 vi.mock('lucide-react-native', () => Object.fromEntries([
   'Activity', 'AlertCircle', 'AlertTriangle', 'CalendarDays', 'CheckCircle2', 'ChevronDown', 'ChevronRight', 'ChevronUp',
@@ -73,7 +76,7 @@ vi.mock('expo-sharing', () => ({ isAvailableAsync: vi.fn(async () => true), shar
 vi.mock('./services/client', () => ({ api: { createTank: state.createTank, createCalibrationLog: state.createCalibrationLog, completeCalibrationLog: state.completeCalibrationLog, listReadings: state.listReadings }, getAccountProfile: vi.fn(), getConfiguredThreshold: (_thresholds: unknown, parameter: string) => ({ parameter }), listConfiguredThresholds: vi.fn() }));
 vi.mock('./state', () => ({
   useSession: () => ({ user: { id: 'user', name: 'Test User', role: state.role } }),
-  useTankSelection: () => ({ tanks: [...(state.selectedTank ? [state.selectedTank] : []), ...state.additionalTanks], tankId: state.selectedTank?.id, allTanks: state.allTanks, hatchery: state.hatchery, setTankId: state.setTankId, isLoading: false, error: null }),
+  useTankSelection: () => ({ tanks: [...(state.selectedTank ? [state.selectedTank] : []), ...state.additionalTanks], tankId: state.selectedTank?.id, allTanks: state.allTanks, hatchery: state.hatchery, setHatchery: state.setHatchery, setTankId: state.setTankId, isLoading: false, error: null }),
 }));
 vi.mock('./theme', () => ({ authColors: { scrimBottom: '#000' }, uiScale: { radius: { pill: 999 }, spacing: [0, 4, 8, 12, 16, 20], type: { body: 14 } }, useTheme: () => ({ colors: {} }) }));
 vi.mock('./components/ui', () => ({
@@ -115,6 +118,7 @@ beforeEach(() => {
   state.mutations = [];
   state.queryOptions = [];
   state.queryData = {};
+  state.queryLoading = {};
   state.selectedTank = null;
   state.additionalTanks = [];
   state.hatchery = 'all';
@@ -129,6 +133,8 @@ beforeEach(() => {
   state.completeCalibrationLog.mockReset();
   state.mutate.mockReset();
   state.setTankId.mockReset();
+  state.setHatchery.mockReset();
+  state.setQueryData.mockReset();
   navigate.mockReset();
 });
 
@@ -336,8 +342,27 @@ describe('trends and history readings', () => {
     state.values = [];
     HistoryScreen();
     const history = state.queryOptions.find((query) => query.queryKey[0] === 'history')!;
-    await history.queryFn();
+    await history.queryFn({ signal: new AbortController().signal });
     expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', to: `${history.queryKey[3]}T23:59:59.999+08:00`, limit: 1000 }));
+  });
+
+  it('shows recent history while the remaining pages are loading', async () => {
+    const page = Array.from({ length: 1000 }, (_, index) => ({ ...reading, id: `row-${index}` }));
+    let finishPage: ((rows: typeof page) => void) | undefined;
+    state.listReadings.mockResolvedValueOnce(page).mockImplementationOnce(() => new Promise((resolve) => { finishPage = resolve; }));
+    delete state.queryData.history;
+    state.queryLoading.history = true;
+    HistoryScreen();
+    const history = state.queryOptions.find((query) => query.queryKey[0] === 'history')!;
+    const request = history.queryFn({ signal: new AbortController().signal });
+    await Promise.resolve();
+    await Promise.resolve();
+    state.index = 0;
+    const nodes = elements(HistoryScreen());
+    expect(nodes.some((item) => item.type === 'StateMessage' && item.props.message === 'Showing recent readings while the rest load…')).toBe(true);
+    expect(nodes.filter((item) => item.type === 'RecordRow')).toHaveLength(5);
+    finishPage?.([]);
+    await request;
   });
 
   it('rejects invalid custom dates and exposes the bounded fields', () => {
@@ -436,6 +461,9 @@ describe('mobile navigation', () => {
 });
 
 describe('tank registration', () => {
+  beforeEach(() => {
+    state.queryData['hardware-inventory'] = [{ deviceId: 'HS-1', name: 'Sensor 1', available: true }];
+  });
   it.each(['manager', 'admin'] as const)('opens the registration form for %s', (role) => {
     state.role = role;
     const open = elements(renderTanks()).find((item) => item.type === 'Button' && item.props.label === 'Register tank');
@@ -451,14 +479,29 @@ describe('tank registration', () => {
     expect(elements(renderTanks()).find((item) => item.type === 'Modal')?.props.visible).toBe(false);
   });
 
+  it('only offers unassigned hardware and rejects an unavailable device', async () => {
+    state.queryData['hardware-inventory'] = [
+      { deviceId: 'HS-1', name: 'Sensor 1', available: true },
+      { deviceId: 'HS-2', name: 'Sensor 2', available: false },
+    ];
+    state.values = [true, 'Tank 1', '', '2026-01-02', 'HS-2', null];
+    const dropdown = elements(renderTanks()).find((item) => item.type === 'FilterDropdown' && item.props.label === 'Hardware');
+    expect(dropdown?.props.options).toEqual([{ value: 'HS-1', label: 'Sensor 1' }]);
+    await expect(state.mutations[0].mutationFn()).rejects.toThrow('Select available registered hardware');
+    expect(state.createTank).not.toHaveBeenCalled();
+  });
+
   it('uses the manager’s assigned hatchery when submitting and selects the created tank', async () => {
     state.values = [true, '  Tank 1 ', '', '2026-01-02', ' HS-1 ', null];
     renderTanks();
-    state.createTank.mockResolvedValue({ id: 'new-tank' });
+    state.createTank.mockResolvedValue({ id: 'new-tank', site: 'camiguin-sagay' });
     const tank = await state.mutations[0].mutationFn();
     expect(state.createTank).toHaveBeenCalledWith({ name: 'Tank 1', site: 'camiguin-sagay', rearingStartDate: '2026-01-02', deviceId: 'HS-1' }, 'Test User');
     await state.mutations[0].onSuccess?.(tank as never);
     expect(state.setTankId).toHaveBeenCalledWith('new-tank');
+    expect(state.setHatchery).toHaveBeenCalledWith('camiguin-sagay');
+    expect(state.values[0]).toBe(false);
+    expect(state.setQueryData).toHaveBeenCalledWith(['tanks', 'user'], expect.any(Function));
   });
 
   it('requires an assigned hatchery for managers and accepts an administrator-entered site', async () => {

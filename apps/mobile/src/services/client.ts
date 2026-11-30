@@ -16,12 +16,41 @@ export const API_BASE_URL = process.env.EXPO_PUBLIC_API_URL?.trim() || process.e
 export const API_KEY = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
   (API_BASE_URL.replace(/\/$/, '') === DEFAULT_API_URL ? 'sb_publishable_Dagoxgq2hOU3RFsE8RJGaA_jUtn8oJn' : undefined);
 const wsUrl = process.env.EXPO_PUBLIC_WS_URL?.trim();
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, '') ||
+export const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim().replace(/\/$/, '') ||
   API_BASE_URL.match(/^(https?:\/\/[^/]+)\/functions\/v1\/api\/?$/)?.[1];
 
 let accessToken: string | null = null;
+let unauthorizedHandler: (() => void) | null = null;
 export function setMobileAccessToken(token: string | null) {
   accessToken = token;
+}
+
+export function setMobileUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
+}
+
+function handleUnauthorized(token: string) {
+  if (accessToken === token) unauthorizedHandler?.();
+}
+
+async function requestSafely(url: string, init: RequestInit, token: string): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (error) {
+    console.error('Mobile request failed.', error);
+    throw new Error('Unable to connect. Check your connection and try again.');
+  }
+  if (!response.ok) {
+    console.error(`Mobile request failed (HTTP ${response.status}).`);
+    if (response.status === 401) {
+      handleUnauthorized(token);
+      throw new Error('Your session has expired. Sign in again.');
+    }
+    if (response.status === 403) throw new Error('You do not have permission to do this.');
+    throw new Error('Unable to complete the request. Please try again.');
+  }
+  return response;
 }
 
 export async function changePassword(userId: string, email: string, current: string, next: string, confirmation: string): Promise<void> {
@@ -67,20 +96,18 @@ export interface AccountProfile {
 }
 
 export async function authenticatedRequest(path: string, init?: RequestInit): Promise<unknown> {
-  if (!accessToken) throw new Error('Your session has expired. Sign in again.');
-  const response = await fetch(`${API_BASE_URL.replace(/\/$/, '')}${path}`, {
+  const token = accessToken;
+  if (!token) throw new Error('Your session has expired. Sign in again.');
+  const response = await requestSafely(`${API_BASE_URL.replace(/\/$/, '')}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...(API_KEY ? { apikey: API_KEY } : {}), Authorization: `Bearer ${accessToken}` },
-  });
+    headers: { 'Content-Type': 'application/json', ...(API_KEY ? { apikey: API_KEY } : {}), Authorization: `Bearer ${token}` },
+  }, token);
   let result: unknown;
   try {
     result = await response.json();
   } catch {
-    throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
-  }
-  if (!response.ok) {
-    const message = typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string' ? result.error : `HTTP ${response.status}`;
-    throw new Error(message);
+    console.error('Mobile request returned an invalid response.');
+    throw new Error('Unable to complete the request. Please try again.');
   }
   return result;
 }
@@ -107,21 +134,18 @@ export async function getAccountProfile(userId: string): Promise<AccountProfile>
   if (!userId.trim()) throw new Error('Sign in to load your profile.');
   let result: unknown;
   if (supabaseUrl) {
-    if (!accessToken) throw new Error('Your session has expired. Sign in again.');
+    const token = accessToken;
+    if (!token) throw new Error('Your session has expired. Sign in again.');
     if (!API_KEY) throw new Error('Supabase publishable key is not configured.');
-    const response = await fetch(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*`, {
-      headers: { apikey: API_KEY, Authorization: `Bearer ${accessToken}` },
-    });
+    const response = await requestSafely(`${supabaseUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*`, {
+      headers: { apikey: API_KEY, Authorization: `Bearer ${token}` },
+    }, token);
     let body: unknown;
     try {
       body = await response.json();
     } catch {
-      throw new Error(`The profile server returned an invalid response (HTTP ${response.status}).`);
-    }
-    if (!response.ok) {
-      const message = typeof body === 'object' && body !== null && 'message' in body && typeof body.message === 'string'
-        ? body.message : `HTTP ${response.status}`;
-      throw new Error(`Could not load your profile: ${message}`);
+      console.error('Profile request returned an invalid response.');
+      throw new Error('Unable to load your profile. Please try again.');
     }
     if (!Array.isArray(body) || body.length !== 1 || typeof body[0] !== 'object' || body[0] === null) {
       throw new Error('Your account profile was not found or is invalid.');
@@ -181,7 +205,8 @@ export async function getProfileAvatarUrl(): Promise<string | undefined> {
 export async function saveProfileAvatar(uri: string, mimeType: string): Promise<string> {
   const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
   if (!allowedTypes.includes(mimeType)) throw new Error('Choose a JPG, PNG, or WebP image.');
-  if (!accessToken) throw new Error('Your session has expired. Sign in again.');
+  const token = accessToken;
+  if (!token) throw new Error('Your session has expired. Sign in again.');
 
   const FileSystem = await import('expo-file-system/legacy');
   const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
@@ -191,25 +216,21 @@ export async function saveProfileAvatar(uri: string, mimeType: string): Promise<
   const buffer = new ArrayBuffer(bytes.length);
   new Uint8Array(buffer).set(bytes);
 
-  const response = await fetch(`${API_BASE_URL.replace(/\/$/, '')}/v1/profile/avatar`, {
+  const response = await requestSafely(`${API_BASE_URL.replace(/\/$/, '')}/v1/profile/avatar`, {
     method: 'PUT',
     headers: {
       ...(API_KEY ? { apikey: API_KEY } : {}),
-      Authorization: `Bearer ${accessToken}`,
+      Authorization: `Bearer ${token}`,
       'Content-Type': mimeType,
     },
     body: new Blob([buffer], { type: mimeType }),
-  });
+  }, token);
   let result: unknown;
   try {
     result = await response.json();
   } catch {
-    throw new Error(`The profile picture server returned an invalid response (HTTP ${response.status}).`);
-  }
-  if (!response.ok) {
-    const message = typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
-      ? result.error : `HTTP ${response.status}`;
-    throw new Error(`Unable to save your profile picture: ${message}`);
+    console.error('Profile picture request returned an invalid response.');
+    throw new Error('Unable to save your profile picture. Please try again.');
   }
   if (typeof result !== 'object' || result === null || !('avatarUrl' in result) || typeof result.avatarUrl !== 'string') {
     throw new Error('The saved profile picture URL is invalid.');
@@ -238,7 +259,7 @@ export async function removeAccount(id: string): Promise<void> {
   await authenticatedRequest(`/v1/admin/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
-export const api = new HttpApiClient(API_BASE_URL, () => accessToken, API_KEY);
+export const api = new HttpApiClient(API_BASE_URL, () => accessToken, API_KEY, handleUnauthorized);
 export const liveClient: LiveClient | null = wsUrl ? new WebSocketLiveClient(wsUrl) : null;
 
 export function getConfiguredThreshold(thresholds: Threshold[], parameter: MeasuredParameter): Threshold {

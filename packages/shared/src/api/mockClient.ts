@@ -19,13 +19,14 @@ import {
   mockUsers,
   mockValidationRows,
 } from '../mock/data';
-import type { AcknowledgeAlertInput, CreateCalibrationInput, HydroSenseApi, ReadingQuery, SaveReportInput } from './types';
+import type { AcknowledgeAlertInput, CreateCalibrationInput, HardwareDevice, HydroSenseApi, ReadingQuery, SaveReportInput } from './types';
 
 const clone = <T>(value: T): T => structuredClone(value);
 
 export class MockApiClient implements HydroSenseApi {
   private tanks = clone(mockTanks);
   private devices = clone(mockDevices);
+  private hardware = mockTanks.map((tank) => ({ deviceId: tank.deviceId, name: tank.deviceId }));
   private readings = clone(mockReadings);
   private advisories = clone(mockAdvisoryStates);
   private alerts = clone(mockAlerts);
@@ -41,6 +42,18 @@ export class MockApiClient implements HydroSenseApi {
   private reports: SaveReportInput[] = [];
   private auditSequence = 0;
 
+  async listHardwareDevices() {
+    return clone(this.hardware.map((device) => ({
+      ...device, available: !this.tanks.some((tank) => tank.deviceId.toLowerCase() === device.deviceId.toLowerCase()),
+    })));
+  }
+  async registerHardware(input: Pick<HardwareDevice, 'deviceId' | 'name'>) {
+    if (!input.deviceId.trim() || !input.name.trim()) throw new Error('Enter a hardware name and ID.');
+    if (this.hardware.some((device) => device.deviceId.toLowerCase() === input.deviceId.trim().toLowerCase())) throw new Error('This hardware ID is already registered.');
+    const device = { deviceId: input.deviceId.trim(), name: input.name.trim() };
+    this.hardware.push(device);
+    return { ...device, available: true };
+  }
   async listTanks() { return clone(this.tanks.map((tank) => ({ ...tank, name: formatTankName(tank.name) }))); }
   async createTank(input: Omit<Tank, 'id'>, changedBy: string) {
     if (!input.name.trim() || !input.site.trim() || !input.deviceId.trim() || Number.isNaN(Date.parse(`${input.rearingStartDate}T00:00:00+08:00`))) {
