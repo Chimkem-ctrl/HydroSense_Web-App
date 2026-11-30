@@ -27,16 +27,23 @@ The ESP32-S3 sketch sends sensor readings to the Supabase Edge API.
 - DallasTemperature
 - ModbusMaster
 - ArduinoJson
-- SD and SPI (included with the ESP32 Arduino board package)
+- SdFat 2.3.0 by Bill Greiman (install through the Arduino Library Manager)
+- SPI (included with the ESP32 Arduino board package)
 
 ### SD card and offline readings
 
 The SPI SD module uses CS GPIO 10, SCK GPIO 12, MISO GPIO 13 and MOSI GPIO 14.
 GPIO 11 remains the DO UART TX. Verify that all four SD pins are exposed and
 not reserved for flash, PSRAM, or another peripheral on the exact ESP32-S3
-module. Use a FAT-formatted card and check the SD module's supply and logic
-voltage requirements; do not assume every module is 5 V compatible. Switch
-power off before changing connections.
+module. FAT16, FAT32 and exFAT cards are supported, including 128 GB cards.
+The firmware never formats the card; back it up before changing its filesystem.
+Check the SD module's supply and logic voltage requirements; do not assume
+every module is 5 V compatible. Switch power off before changing connections.
+After installing SdFat, compile and upload the sketch to the ESP32; a successful
+mount prints the card size and filesystem in Serial Monitor. Mount errors print
+SdFat diagnostics for card communication or filesystem problems. SD mount
+retries reinitialize SPI on the configured pins rather than the ESP32-S3 default
+MOSI GPIO 11, which is reserved for the DO sensor.
 
 The firmware attempts to transmit valid sensor checks every 15 seconds. The
 backend broadcasts current samples without storing ordinary intermediate
@@ -139,7 +146,9 @@ bytes read after the request, if any. ModbusMaster may stop reading early on an
 invalid response, so this is not necessarily a complete frame. `0xE0` means an
 unexpected slave address, `0xE1` an unexpected function, and `0xE2` a timeout.
 These diagnostics cannot by themselves distinguish a wiring, adapter, sensor,
-or configuration fault.
+or configuration fault. Modbus waits yield to other tasks so a missing response
+does not monopolize the CPU. If timeouts persist, check probe and adapter power,
+RS-485 connections, common ground and the adapter's direction control.
 
 The API currently requires a numeric DO value. If the DO read fails or is
 non-finite, the sketch skips the reading to avoid false alerts; it also skips
