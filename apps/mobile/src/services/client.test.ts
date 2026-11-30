@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+const platform = vi.hoisted(() => ({ OS: 'android' }));
+vi.mock('react-native', () => ({ Platform: platform }));
 vi.mock('expo-file-system/legacy', () => ({
-  EncodingType: { Base64: 'base64' },
-  readAsStringAsync: vi.fn(),
+  getInfoAsync: vi.fn(),
+  uploadAsync: vi.fn(),
+  FileSystemUploadType: { BINARY_CONTENT: 0 },
 }));
 
 afterEach(() => {
+  platform.OS = 'android';
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.resetModules();
@@ -101,21 +105,97 @@ describe('mobile pending account review', () => {
     vi.stubEnv('EXPO_PUBLIC_API_URL', 'https://example.test/functions/v1/api');
     vi.stubEnv('EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'public-key');
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ avatarUrl: 'https://example.test/old.webp' })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ avatarUrl: 'https://example.test/new.webp' }), { status: 201 }));
+      .mockResolvedValueOnce(new Response(JSON.stringify({ avatarUrl: 'https://example.test/old.webp' })));
     vi.stubGlobal('fetch', fetchMock);
     const fileSystem = await import('expo-file-system/legacy');
-    vi.mocked(fileSystem.readAsStringAsync).mockResolvedValueOnce('dGVzdA==');
+    vi.mocked(fileSystem.getInfoAsync).mockResolvedValueOnce({ exists: true, isDirectory: false, size: 4, uri: 'file:///profile.webp', modificationTime: 0 });
+    vi.mocked(fileSystem.uploadAsync).mockResolvedValueOnce({ status: 201, body: JSON.stringify({ avatarUrl: 'https://example.test/new.webp' }), headers: {}, mimeType: 'application/json' });
     const { getProfileAvatarUrl, saveProfileAvatar, setMobileAccessToken } = await import('./client');
     setMobileAccessToken('token');
     await expect(getProfileAvatarUrl()).resolves.toBe('https://example.test/old.webp');
     await expect(saveProfileAvatar('file:///profile.webp', 'image/webp')).resolves.toBe('https://example.test/new.webp');
-    expect(fetchMock).toHaveBeenNthCalledWith(2, 'https://example.test/functions/v1/api/v1/profile/avatar', expect.objectContaining({
-      method: 'PUT',
+    expect(fileSystem.uploadAsync).toHaveBeenCalledWith('https://example.test/functions/v1/api/v1/profile/avatar', 'file:///profile.webp', expect.objectContaining({
+      httpMethod: 'PUT', uploadType: fileSystem.FileSystemUploadType.BINARY_CONTENT,
       headers: { apikey: 'public-key', Authorization: 'Bearer token', 'Content-Type': 'image/webp' },
     }));
-    const body = fetchMock.mock.calls[1][1]?.body as Blob;
-    expect(Array.from(new Uint8Array(await body.arrayBuffer()))).toEqual([116, 101, 115, 116]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('rejects invalid Android files and handles expired upload sessions', async () => {
+    const fileSystem = await import('expo-file-system/legacy');
+    vi.mocked(fileSystem.uploadAsync).mockReset();
+    vi.mocked(fileSystem.getInfoAsync)
+      .mockResolvedValueOnce({ exists: false, isDirectory: false, uri: 'file:///missing' })
+      .mockResolvedValueOnce({ exists: true, isDirectory: false, size: 0, uri: 'file:///empty', modificationTime: 0 })
+      .mockResolvedValueOnce({ exists: true, isDirectory: false, size: 2 * 1024 * 1024 + 1, uri: 'file:///large', modificationTime: 0 })
+      .mockResolvedValueOnce({ exists: true, isDirectory: false, size: 4, uri: 'file:///valid', modificationTime: 0 });
+    vi.mocked(fileSystem.uploadAsync).mockResolvedValueOnce({ status: 401, body: '', headers: {}, mimeType: null });
+    const { saveProfileAvatar, setMobileAccessToken, setMobileUnauthorizedHandler } = await import('./client');
+    const unauthorized = vi.fn();
+    setMobileAccessToken('token');
+    setMobileUnauthorizedHandler(unauthorized);
+    await expect(saveProfileAvatar('file:///missing', 'image/jpeg')).rejects.toThrow('could not be read');
+    await expect(saveProfileAvatar('file:///empty', 'image/jpeg')).rejects.toThrow('could not be read');
+    await expect(saveProfileAvatar('file:///large', 'image/jpeg')).rejects.toThrow('larger than 2 MB');
+    expect(fileSystem.uploadAsync).not.toHaveBeenCalled();
+    await expect(saveProfileAvatar('file:///valid', 'image/jpeg')).rejects.toThrow('session has expired');
+    expect(unauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('reports native upload failures and invalid server responses', async () => {
+    const fileSystem = await import('expo-file-system/legacy');
+    vi.mocked(fileSystem.getInfoAsync).mockResolvedValue({ exists: true, isDirectory: false, size: 4, uri: 'file:///valid', modificationTime: 0 });
+    vi.mocked(fileSystem.uploadAsync)
+      .mockRejectedValueOnce(new Error('network error'))
+      .mockResolvedValueOnce({ status: 403, body: '', headers: {}, mimeType: null })
+      .mockResolvedValueOnce({ status: 200, body: 'invalid JSON', headers: {}, mimeType: null });
+    const { saveProfileAvatar, setMobileAccessToken } = await import('./client');
+    setMobileAccessToken('token');
+    await expect(saveProfileAvatar('file:///valid', 'image/jpeg')).rejects.toThrow('Unable to connect');
+    await expect(saveProfileAvatar('file:///valid', 'image/jpeg')).rejects.toThrow('do not have permission');
+    await expect(saveProfileAvatar('file:///valid', 'image/jpeg')).rejects.toThrow('Unable to save your profile picture');
+  });
+
+  it('uploads the optimized browser image without using the native filesystem', async () => {
+    platform.OS = 'web';
+    vi.stubEnv('EXPO_PUBLIC_API_URL', 'https://example.test/functions/v1/api');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'image/jpeg' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ avatarUrl: 'https://example.test/avatar.jpg' })));
+    vi.stubGlobal('fetch', fetchMock);
+    const fileSystem = await import('expo-file-system/legacy');
+    vi.mocked(fileSystem.uploadAsync).mockClear();
+    const { saveProfileAvatar, setMobileAccessToken } = await import('./client');
+    setMobileAccessToken('token');
+    await expect(saveProfileAvatar('blob:https://example.test/image', 'image/jpeg')).resolves.toBe('https://example.test/avatar.jpg');
+    expect(fileSystem.uploadAsync).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenNthCalledWith(1, 'blob:https://example.test/image');
+    const request = fetchMock.mock.calls[1][1];
+    expect(request.headers).toEqual(expect.objectContaining({ Authorization: 'Bearer token', 'Content-Type': 'image/jpeg' }));
+    expect(Array.from(new Uint8Array(await request.body.arrayBuffer()))).toEqual([1, 2, 3]);
+  });
+
+  it('rejects empty or oversized browser images before uploading', async () => {
+    platform.OS = 'web';
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(new Uint8Array()))
+      .mockResolvedValueOnce(new Response(new Uint8Array(2 * 1024 * 1024 + 1)));
+    vi.stubGlobal('fetch', fetchMock);
+    const { saveProfileAvatar, setMobileAccessToken } = await import('./client');
+    setMobileAccessToken('token');
+    await expect(saveProfileAvatar('blob:https://example.test/empty', 'image/jpeg')).rejects.toThrow('could not be read');
+    await expect(saveProfileAvatar('blob:https://example.test/large', 'image/jpeg')).rejects.toThrow('larger than 2 MB');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports an unreadable browser image without uploading it', async () => {
+    platform.OS = 'web';
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { saveProfileAvatar, setMobileAccessToken } = await import('./client');
+    setMobileAccessToken('token');
+    await expect(saveProfileAvatar('blob:https://example.test/missing', 'image/jpeg')).rejects.toThrow('could not be read');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('reports Supabase authorization and missing profile errors without using a fallback', async () => {

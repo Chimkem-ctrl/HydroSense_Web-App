@@ -7,7 +7,7 @@ import {
 } from '@hydrosense/shared';
 import type { LiveClient } from '@hydrosense/shared';
 import type { MeasuredParameter, Role, Threshold } from '@hydrosense/shared';
-import { toByteArray } from 'base64-js';
+import { Platform } from 'react-native';
 
 if (process.env.EXPO_PUBLIC_DATA_MODE && process.env.EXPO_PUBLIC_DATA_MODE !== 'api') {
   throw new Error('Mobile sample data is no longer supported. Remove EXPO_PUBLIC_DATA_MODE or set it to api.');
@@ -34,6 +34,18 @@ function handleUnauthorized(token: string) {
   if (accessToken === token) unauthorizedHandler?.();
 }
 
+function assertSuccessfulResponse(status: number, token: string): void {
+  if (status < 200 || status >= 300) {
+    console.error(`Mobile request failed (HTTP ${status}).`);
+    if (status === 401) {
+      handleUnauthorized(token);
+      throw new Error('Your session has expired. Sign in again.');
+    }
+    if (status === 403) throw new Error('You do not have permission to do this.');
+    throw new Error('Unable to complete the request. Please try again.');
+  }
+}
+
 async function requestSafely(url: string, init: RequestInit, token: string): Promise<Response> {
   let response: Response;
   try {
@@ -42,15 +54,7 @@ async function requestSafely(url: string, init: RequestInit, token: string): Pro
     console.error('Mobile request failed.', error);
     throw new Error('Unable to connect. Check your connection and try again.');
   }
-  if (!response.ok) {
-    console.error(`Mobile request failed (HTTP ${response.status}).`);
-    if (response.status === 401) {
-      handleUnauthorized(token);
-      throw new Error('Your session has expired. Sign in again.');
-    }
-    if (response.status === 403) throw new Error('You do not have permission to do this.');
-    throw new Error('Unable to complete the request. Please try again.');
-  }
+  assertSuccessfulResponse(response.status, token);
   return response;
 }
 
@@ -209,26 +213,43 @@ export async function saveProfileAvatar(uri: string, mimeType: string): Promise<
   const token = accessToken;
   if (!token) throw new Error('Your session has expired. Sign in again.');
 
-  const FileSystem = await import('expo-file-system/legacy');
-  const encoded = await FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 });
-  if (!encoded) throw new Error('The selected profile picture could not be read.');
-  const bytes = toByteArray(encoded);
-  if (bytes.byteLength > 2 * 1024 * 1024) throw new Error('The optimized profile picture is larger than 2 MB. Choose a smaller image.');
-  const buffer = new ArrayBuffer(bytes.length);
-  new Uint8Array(buffer).set(bytes);
-
-  const response = await requestSafely(`${API_BASE_URL.replace(/\/$/, '')}/v1/profile/avatar`, {
-    method: 'PUT',
-    headers: {
-      ...(API_KEY ? { apikey: API_KEY } : {}),
-      Authorization: `Bearer ${token}`,
-      'Content-Type': mimeType,
-    },
-    body: new Blob([buffer], { type: mimeType }),
-  }, token);
+  const url = `${API_BASE_URL.replace(/\/$/, '')}/v1/profile/avatar`;
+  const headers = {
+    ...(API_KEY ? { apikey: API_KEY } : {}),
+    Authorization: `Bearer ${token}`,
+    'Content-Type': mimeType,
+  };
+  let uploadedResponse: Response | string;
+  if (Platform.OS === 'web') {
+    if (!uri.startsWith('blob:') && !uri.startsWith('data:')) throw new Error('The selected profile picture could not be read.');
+    const response = await fetch(uri);
+    if (!response.ok) throw new Error('The selected profile picture could not be read.');
+    const image = await response.blob();
+    if (!image.size) throw new Error('The selected profile picture could not be read.');
+    if (image.size > 2 * 1024 * 1024) throw new Error('The optimized profile picture is larger than 2 MB. Choose a smaller image.');
+    uploadedResponse = await requestSafely(url, { method: 'PUT', headers, body: image }, token);
+  } else {
+    const FileSystem = await import('expo-file-system/legacy');
+    const info = await FileSystem.getInfoAsync(uri);
+    if (!info.exists || info.isDirectory || !Number.isFinite(info.size) || info.size <= 0) {
+      throw new Error('The selected profile picture could not be read.');
+    }
+    if (info.size > 2 * 1024 * 1024) throw new Error('The optimized profile picture is larger than 2 MB. Choose a smaller image.');
+    let uploaded: Awaited<ReturnType<typeof FileSystem.uploadAsync>>;
+    try {
+      uploaded = await FileSystem.uploadAsync(url, uri, {
+        httpMethod: 'PUT', headers, uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+      });
+    } catch (error) {
+      console.error('Mobile profile picture upload failed.', error);
+      throw new Error('Unable to connect. Check your connection and try again.');
+    }
+    assertSuccessfulResponse(uploaded.status, token);
+    uploadedResponse = uploaded.body;
+  }
   let result: unknown;
   try {
-    result = await response.json();
+    result = typeof uploadedResponse === 'string' ? JSON.parse(uploadedResponse) : await uploadedResponse.json();
   } catch {
     console.error('Profile picture request returned an invalid response.');
     throw new Error('Unable to save your profile picture. Please try again.');

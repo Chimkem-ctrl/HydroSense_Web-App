@@ -10,6 +10,7 @@ import { formatMeasuredParameterLabel } from '@hydrosense/shared';
 import { isBottomBarRoute } from '../navigation';
 import type { MainTabParamList } from '../navigation';
 import { api, listPendingAccounts, liveClient } from '../services/client';
+import { mobileChat } from '../services/chat';
 import { getConnectionLabel } from '../services/connectionStatus';
 import { useSession, useTankSelection } from '../state';
 import { Brand } from './ui';
@@ -45,11 +46,15 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
   const [connection, setConnection] = useState(liveClient?.getConnectionState() ?? 'disconnected');
   const alerts = useQuery({ queryKey: ['alerts', 'all'], queryFn: () => api.listAlerts(), enabled: Boolean(user), refetchInterval: 5000 });
   const pending = useQuery({ queryKey: ['pending-accounts', user?.id], queryFn: listPendingAccounts, enabled: user?.role === 'admin', refetchInterval: 5000 });
+  const chatThreads = useQuery({ queryKey: ['mobile-chat', 'threads', user?.id], queryFn: mobileChat.threads, enabled: Boolean(user), refetchInterval: 10_000 });
   const latestReading = useQuery({ queryKey: ['latest-reading', tankId], queryFn: () => api.getLatestReading(tankId), enabled: Boolean(user && tankId) });
   const [, updateClock] = useState(0);
   const openAlertItems = alerts.data?.filter((item) => item.status === 'open') ?? [];
   const openAlerts = alerts.data ? openAlertItems.length : undefined;
   const alertCount = openAlerts === undefined ? undefined : openAlerts + (pending.data?.length ?? 0);
+  const unreadMessages = chatThreads.data?.reduce((total, thread) => total + thread.unreadCount, 0) ?? 0;
+  const chatLabel = chatThreads.isError ? 'Open chat, unread messages unavailable'
+    : unreadMessages ? `Open chat, ${unreadMessages} unread ${unreadMessages === 1 ? 'message' : 'messages'}` : 'Open chat';
 
   useEffect(() => NetInfo.addEventListener((state) => setOnline(state.isConnected)), []);
   useEffect(() => liveClient?.subscribeConnection(setConnection), []);
@@ -89,8 +94,9 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
       <View onLayout={(event) => { const { y, height } = event.nativeEvent.layout; setHeaderLayout((current) => ({ ...current, rowY: y, rowHeight: height })); }} style={[styles.brandRow, { gap: buttonGap }]}>
         {!isBottomBarRoute(route.name) && <Pressable accessibilityRole="button" accessibilityLabel="Back to More" onPress={() => navigation.navigate('More')} style={styles.iconButton}><ArrowLeft size={20} color={colors.ink} /></Pressable>}
         <View style={styles.brandSlot}><Brand compact showCaption={width >= 420} /></View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Open chat" accessibilityState={{ selected: route.name === 'Chat' }} onPress={() => goTo('Chat')} style={[styles.iconButton, route.name === 'Chat' && styles.activeIconButton]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={chatLabel} accessibilityState={{ selected: route.name === 'Chat' }} onPress={() => goTo('Chat')} style={[styles.iconButton, route.name === 'Chat' && styles.activeIconButton]}>
           <MessageCircle size={20} color={route.name === 'Chat' ? colors.teal : colors.ink} />
+          {unreadMessages > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{unreadMessages > 99 ? '99+' : unreadMessages}</Text></View>}
         </Pressable>
         <Menu visible={panel === 'notifications'} onDismiss={() => setPanel(null)} anchorPosition="bottom" style={{ marginTop: menuOffset }} contentStyle={[menuStyles.popover, { width: notificationMenuWidth, backgroundColor: menuColors.surface }]} anchor={<Pressable accessibilityRole="button" accessibilityLabel={alerts.isError ? 'Alerts unavailable; open alerts' : alertCount === undefined ? 'Loading alerts; open alerts' : `${alertCount} open alerts and pending requests${pending.isError ? ', account requests unavailable' : ''}`} accessibilityState={{ expanded: panel === 'notifications' }} onPress={() => setPanel(panel === 'notifications' ? null : 'notifications')} style={styles.iconButton}>
           <Bell size={20} color={menuColors.teal} />

@@ -787,8 +787,12 @@ export function ActivityLogsScreen() {
       ]);
     },
   });
+  const selectedTank = allTanks.find((tank) => tank.id === tankId);
   const filteredLogs = (logs.data ?? [])
     .filter((log) => activityInHatchery(log, allTanks, hatchery))
+    .filter((log) => log.tankId === 'hatchery'
+      ? !selectedTank || activityInHatchery(log, allTanks, hatcheryId(selectedTank.site))
+      : selectedTank !== undefined && log.tankId === tankId)
     .filter((log) => kindFilter === 'all' || log.kind === kindFilter)
     .filter((log) => {
       const timestamp = Date.parse(log.occurredAt ?? '');
@@ -829,7 +833,6 @@ export function ActivityLogsScreen() {
   }
   function submitLog() {
     if (!modalKind) return;
-    const selectedTank = allTanks.find((tank) => tank.id === tankId);
     const selectedHatchery = hatchery === 'all' ? (selectedTank ? hatcheryId(selectedTank.site) : '') : hatchery;
     if (scope === 'hatchery' && !selectedHatchery) {
       setFormError('Select a tank or hatchery before recording a hatchery-wide event.');
@@ -881,7 +884,7 @@ export function ActivityLogsScreen() {
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: uiScale.spacing[2] }}>
           <View style={{ flex: 1, minWidth: 0, gap: uiScale.spacing[1] }}>
             <Text accessibilityRole="header" style={{ color: colors.ink, fontSize: uiScale.type.section, fontWeight: '700' }}>Activity Records</Text>
-            <Text style={layout.label}>Times in PHT</Text>
+            <Text style={layout.label}>Selected tank and hatchery-wide activity · Times in PHT</Text>
           </View>
           {user?.role === 'admin' ? <Pressable accessibilityRole="button" accessibilityLabel={exportingLogs ? 'Preparing CSV' : 'Share CSV'} accessibilityState={{ disabled: exportingLogs || logs.isLoading || logs.isError || tanks.isLoading || Boolean(tanks.error) || filteredLogs.length === 0 }} disabled={exportingLogs || logs.isLoading || logs.isError || tanks.isLoading || Boolean(tanks.error) || filteredLogs.length === 0} onPress={() => void shareLogs()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportingLogs || logs.isLoading || logs.isError || tanks.isLoading || Boolean(tanks.error) || filteredLogs.length === 0 ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : null}
         </View>

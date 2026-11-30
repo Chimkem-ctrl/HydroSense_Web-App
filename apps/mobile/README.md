@@ -48,11 +48,17 @@ activity and reports. Tank selection remains on the relevant screens, and
 connection status is in the account menu. The indicator reports a live connection
 or a recent reading; a recent reading alone does not imply a WebSocket stream.
 Chat is also available from More or the navigation menu and uses the same backend
-conversations and sending restrictions as the web app. Chat data is not saved in
-the mobile offline query cache.
+conversations and sending restrictions as the web app. The header chat icon
+shows the total unread count, refreshed every 10 seconds while the app is active.
+New conversations are private to the two selected accounts. Previous shared
+Team conversations are read-only and visible only to their original owner.
+The chat screen adjusts to the on-screen keyboard to keep the message composer
+accessible. Form pages also resize and scroll focused fields into view.
+Chat data is not saved in the mobile offline query cache.
 The hatchery selector combines locations reported by the tank API with Sagay
-and Benoni. Empty locations show no data; administrators can share filtered
-activity records as CSV.
+and Benoni. Activity records show the selected tank and hatchery-wide events
+for its hatchery; without a selected tank, hatchery-wide events remain visible
+for the selected hatchery. Administrators can share filtered records as CSV.
 
 The default is API mode, using the deployed Supabase API and publishable key
 also configured in the web app. Mobile sign-in and account requests use the
