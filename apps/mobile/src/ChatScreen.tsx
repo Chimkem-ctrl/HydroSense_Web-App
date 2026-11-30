@@ -1,9 +1,10 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentRef } from 'react';
 import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useHeaderHeight } from '@react-navigation/elements';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { chatContactsForDisplay, getManilaDateString } from '@hydrosense/shared';
+import { getManilaDateString } from '@hydrosense/shared';
 import { ArrowLeft, Search, Send } from 'lucide-react-native';
 import { mobileChat } from './services/chat';
 import type { ChatContact } from './services/chat';
@@ -32,6 +33,7 @@ export function ChatScreen() {
   const { colors } = useTheme();
   const { user } = useSession();
   const focused = useIsFocused();
+  const headerHeight = useHeaderHeight();
   const queryClient = useQueryClient();
   const styles = createStyles(colors);
   const [selected, setSelected] = useState('');
@@ -57,15 +59,7 @@ export function ChatScreen() {
   const refreshThreads = () => queryClient.invalidateQueries({ queryKey: ['mobile-chat', 'threads', user?.id] });
   const open = useMutation({
     mutationKey: ['mobile-chat', 'open'],
-    mutationFn: async (contact: ChatContact) => {
-      if (user?.role === 'admin' || contact.role === 'admin') {
-        const owner = user?.role === 'admin' ? contact.id : user?.id;
-        const team = threads.data?.find((item) => item.kind === 'team' && item.ownerId === owner);
-        if (!team) throw new Error('The team conversation is unavailable.');
-        return team.id;
-      }
-      return mobileChat.open(contact.id);
-    },
+    mutationFn: (contact: ChatContact) => mobileChat.open(contact.id),
     onSuccess: async (id) => {
       await refreshThreads();
       setSelected(id); setSearch(''); setBody('');
@@ -104,18 +98,18 @@ export function ChatScreen() {
   }, [selected, send.isPending]));
 
   const length = Array.from(body).length;
-  const disabled = !thread?.chatEnabled || !body.trim() || length > 600 || send.isPending;
+  const disabled = !thread?.chatEnabled || thread.kind === 'team' || !body.trim() || length > 600 || send.isPending;
   const filteredContacts = search.trim()
-    ? chatContactsForDisplay(contacts.data ?? [], user?.role ?? null).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
+    ? (contacts.data ?? []).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
     : [];
-  const visibleThreads = (threads.data ?? []).filter((item) => user?.role !== 'admin' || item.lastMessage !== null);
-  const team = thread?.kind === 'team' && user?.role !== 'admin';
+  const visibleThreads = threads.data ?? [];
+  const team = thread?.kind === 'team';
   const error = (message: string, retry?: () => void) => <View style={styles.errorBox}>
     <Text accessibilityRole="alert" style={styles.errorText}>{message}</Text>
     {retry && <Pressable accessibilityRole="button" onPress={retry}><Text style={styles.retry}>Retry</Text></Pressable>}
   </View>;
 
-  return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+  return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={headerHeight}>
     <View style={styles.panel}>
       {!selected ? <>
         <View style={styles.listHeader}>
@@ -144,8 +138,8 @@ export function ChatScreen() {
                 visibleThreads.map((item) => <Pressable key={item.id} accessibilityRole="button"
                   accessibilityLabel={`${item.name}, ${item.lastMessage ?? 'No messages yet'}${item.unreadCount ? `, ${item.unreadCount} unread` : ''}`}
                   onPress={() => { setSelected(item.id); setBody(''); }} style={styles.row}>
-                  <Avatar name={item.name} team={item.kind === 'team' && user?.role !== 'admin'} colors={colors} />
-                  <View style={styles.rowText}><View style={styles.nameLine}><Text style={styles.name} numberOfLines={1}>{item.name}</Text>{item.kind === 'team' && user?.role !== 'admin' && <AdminBadge colors={colors} />}</View>
+                  <Avatar name={item.name} team={item.kind === 'team'} colors={colors} />
+                  <View style={styles.rowText}><View style={styles.nameLine}><Text style={styles.name} numberOfLines={1}>{item.name}</Text></View>
                     <Text style={styles.preview} numberOfLines={1}>{item.lastMessage ?? 'No messages yet'}</Text></View>
                   <View style={styles.rowMeta}>
                     {item.lastMessageAt && <Text style={styles.caption}>{timeFormat.format(new Date(item.lastMessageAt))}</Text>}
@@ -160,7 +154,7 @@ export function ChatScreen() {
         <View style={styles.header}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to conversations" disabled={send.isPending} onPress={() => setSelected('')} style={styles.iconButton}><ArrowLeft size={22} color={colors.ink} /></Pressable>
           <Avatar name={thread.name} team={team} colors={colors} />
-          <View style={styles.nameLine}><Text style={styles.headerName} numberOfLines={1}>{thread.name}</Text>{team && <AdminBadge colors={colors} />}</View>
+          <View style={styles.nameLine}><Text style={styles.headerName} numberOfLines={1}>{thread.name}</Text></View>
         </View>
         <ScrollView ref={scrollRef} style={styles.messages} contentContainerStyle={styles.messageContent} keyboardShouldPersistTaps="handled"
           onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}>
@@ -177,7 +171,7 @@ export function ChatScreen() {
                     {day !== previousDay && <Text style={styles.day}>{dateFormat.format(date)}</Text>}
                     <View style={[styles.message, own && styles.ownMessage]}>
                       <View style={[styles.bubble, own && styles.ownBubble]}>
-                        {!own && <Text style={styles.sender}>{team ? 'HydroSense Team' : message.senderName}</Text>}
+                        {!own && <Text style={styles.sender}>{message.senderName}</Text>}
                         <Text style={[styles.body, own && styles.onAccent]}>{message.body}</Text>
                       </View>
                       <Text style={[styles.caption, own && styles.ownTime]}>{timeFormat.format(date)}</Text>
@@ -190,10 +184,11 @@ export function ChatScreen() {
           const last = messages.data?.[messages.data.length - 1];
           if (last) markRead.mutate({ id: selected, messageId: last.id });
         })}
-        {!thread.chatEnabled && <Text accessibilityRole="alert" style={styles.notice}>Chat sending is disabled for your account. You can still read existing messages.</Text>}
+        {team ? <Text style={styles.notice}>Previous Team conversations are read-only. Search for a contact to start a private chat.</Text>
+          : !thread.chatEnabled && <Text accessibilityRole="alert" style={styles.notice}>Chat sending is disabled for your account. You can still read existing messages.</Text>}
         {send.isPaused && <Text accessibilityLiveRegion="polite" style={styles.notice}>Waiting for a connection to send your message.</Text>}
         {send.isError && error(send.error.message)}
-        <View style={[styles.composer, inputFocused && styles.focused]}>
+        {!team && <View style={[styles.composer, inputFocused && styles.focused]}>
           <TextInput accessibilityLabel="Message" multiline placeholder="Write a message..." placeholderTextColor={colors.muted}
             value={body} onChangeText={setBody} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} editable={thread.chatEnabled && !send.isPending}
             onContentSizeChange={(event) => setInputHeight(Math.max(40, Math.min(120, event.nativeEvent.contentSize.height)))}
@@ -203,7 +198,7 @@ export function ChatScreen() {
             onPress={() => { if (!disabled) send.mutate({ id: selected, text: body }); }} style={[styles.send, disabled && styles.disabled]}>
             <Send size={20} color={colors.onPrimary} />
           </Pressable>
-        </View>
+        </View>}
       </>}
     </View>
   </KeyboardAvoidingView>;
