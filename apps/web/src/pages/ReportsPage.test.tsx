@@ -52,6 +52,33 @@ describe('ReportsPage filters dropdown', () => {
     expect(api.listDeviceStatuses).not.toHaveBeenCalled();
   });
 
+  it('loads only selected tanks and does not expose a stale report while selection changes', async () => {
+    vi.mocked(api.listTanks).mockResolvedValue([
+      { id: 'tank-1', name: 'Tank 01', site: 'Test site', rearingStartDate: '2025-01-01', deviceId: 'device-1' },
+      { id: 'tank-2', name: 'Tank 02', site: 'Test site', rearingStartDate: '2025-01-01', deviceId: 'device-2' },
+    ]);
+    let finishSecondTank!: (rows: Awaited<ReturnType<typeof api.listReadings>>) => void;
+    vi.mocked(api.listReadings).mockImplementation((query) => query?.tankId === 'tank-2'
+      ? new Promise((resolve) => { finishSecondTank = resolve; })
+      : Promise.resolve([{ id: 'one', tankId: 'tank-1', timestamp: new Date().toISOString(), temperature: 28, doMgL: 5, ph: 7.4 }]));
+    renderReportsPage();
+    await screen.findByText('Water Quality Report');
+    expect(api.listReadings).not.toHaveBeenCalledWith(expect.objectContaining({ tankId: 'tank-2' }), expect.anything());
+    expect(api.listAlerts).not.toHaveBeenCalledWith('tank-2');
+    expect(api.listValidationRows).not.toHaveBeenCalledWith('tank-2');
+    fireEvent.click(screen.getByRole('button', { name: 'Filters 9/9' }));
+    const panel = await screen.findByRole('dialog', { name: 'Report filters' });
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'Tank 02' }));
+    await waitFor(() => expect(finishSecondTank).toBeDefined());
+    fireEvent.click(within(panel).getByRole('checkbox', { name: 'Tank 01' }));
+    expect(within(panel).getByRole('checkbox', { name: 'Tank 02' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Print / Save PDF' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download CSV' })).toBeDisabled();
+    await waitFor(() => expect(vi.mocked(api.listReadings).mock.calls.filter(([query]) => query?.tankId === 'tank-2')).toHaveLength(2));
+    finishSecondTank([{ id: 'two', tankId: 'tank-2', timestamp: new Date().toISOString(), temperature: 28, doMgL: 5, ph: 7.4 }]);
+    expect(await screen.findByText(/Tank 02 ·/)).toBeInTheDocument();
+  });
+
   it('updates the report preview for selected tanks, dates and sections', async () => {
     const today = getManilaDateString();
     const yesterday = getManilaDateString(new Date(Date.now() - 86_400_000));
@@ -77,7 +104,7 @@ describe('ReportsPage filters dropdown', () => {
     fireEvent.click(within(panel).getByRole('checkbox', { name: 'Raw Readings' }));
     fireEvent.change(screen.getByLabelText('From'), { target: { value: today } });
     expect(await within(preview).findByText('Showing first 1 of 1 readings')).toBeInTheDocument();
-    expect(api.listReadings).toHaveBeenCalledWith(expect.objectContaining({ tankId: 'tank-2', from: new Date(`${today}T00:00:00+08:00`).toISOString() }));
+    expect(api.listReadings).toHaveBeenCalledWith(expect.objectContaining({ tankId: 'tank-2', from: new Date(`${today}T00:00:00+08:00`).toISOString() }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it('reports an invalid date instead of preparing a report', async () => {
@@ -290,7 +317,7 @@ describe('ReportsPage filters dropdown', () => {
 
       expect(await screen.findByText('Showing first 10 of 2201 readings')).toBeInTheDocument();
       expect(listReadings.mock.calls.length).toBeGreaterThan(1);
-      expect(listReadings).toHaveBeenCalledWith(expect.objectContaining({ limit: 1000 }));
+      expect(listReadings).toHaveBeenCalledWith(expect.objectContaining({ limit: 1000 }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
       expect(screen.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
     });
 

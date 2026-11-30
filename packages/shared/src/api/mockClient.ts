@@ -106,7 +106,7 @@ export class MockApiClient implements HydroSenseApi {
     this.recordAudit(changedBy, 'Tank removed', `${tank.name} · hardware ${tank.deviceId}`);
   }
 
-  async listReadings(query: ReadingQuery = {}) {
+  async listReadings(query: ReadingQuery = {}, _options?: { signal?: AbortSignal }) {
     const from = query.from === undefined ? undefined : Date.parse(query.from);
     const to = query.to === undefined ? undefined : Date.parse(query.to);
     let rows = this.readings.filter((row) =>

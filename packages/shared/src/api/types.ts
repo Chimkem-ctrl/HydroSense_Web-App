@@ -51,7 +51,7 @@ export interface HydroSenseApi {
   listTanks(): Promise<Tank[]>;
   createTank(tank: Omit<Tank, 'id'>, changedBy: string): Promise<Tank>;
   deleteTank(tankId: string, changedBy: string): Promise<void>;
-  listReadings(query?: ReadingQuery): Promise<Reading[]>;
+  listReadings(query?: ReadingQuery, options?: { signal?: AbortSignal }): Promise<Reading[]>;
   getLatestReading(tankId: string): Promise<Reading | null>;
   listDeviceStatuses(): Promise<DeviceStatus[]>;
   listAlerts(tankId?: string): Promise<AlertItem[]>;

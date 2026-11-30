@@ -1,6 +1,6 @@
 import { Plus, Signal, Wifi, WifiOff, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { can, formatManilaDateTime, getRaisingDay, isValidMeasurement, recentWifiSignal } from '@hydrosense/shared';
 import type { AlertItem, Reading, Tank } from '@hydrosense/shared';
@@ -35,7 +35,7 @@ function wifiLabel(rssi: number) {
   return 'Weak';
 }
 
-function TankDataQuality({ tankId, tankName }: { tankId: string; tankName: string }) {
+const TankDataQuality = memo(function TankDataQuality({ tankId, tankName }: { tankId: string; tankName: string }) {
   const days = Math.min(21, tierConfig.retentionDays);
   const [period] = useState(() => {
     const to = new Date();
@@ -86,7 +86,7 @@ function TankDataQuality({ tankId, tankName }: { tankId: string; tankName: strin
       </>}
     </section>
   );
-}
+});
 
 export default function TankOverviewPage() {
   const { role, userName } = useRole();

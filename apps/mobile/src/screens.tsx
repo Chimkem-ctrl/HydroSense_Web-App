@@ -581,7 +581,7 @@ export function TrendsScreen() {
     const now = Date.now();
     return { from: new Date(now - days * 86_400_000).toISOString(), to: new Date(now).toISOString() };
   }, [days, customFrom, customTo]);
-  const readings = useQuery({ queryKey: ['mobile-trends', tankId, dates.from, dates.to], queryFn: () => loadAllReadings(api, { tankId: tankId!, ...dates }), enabled: Boolean(tankId) && validRange });
+  const readings = useQuery({ queryKey: ['mobile-trends', tankId, dates.from, dates.to], queryFn: ({ signal }) => loadAllReadings(api, { tankId: tankId!, ...dates }, { signal }), enabled: Boolean(tankId) && validRange, staleTime: 60_000, refetchInterval: false });
   const alerts = useQuery({ queryKey: ['mobile-trend-alerts', tankId, dates.from, dates.to], queryFn: () => api.listAlerts(tankId), enabled: Boolean(tankId) && validRange });
   const thresholds = useQuery({ queryKey: ['configured-thresholds'], queryFn: listConfiguredThresholds });
   const parameters: TrendParameter[] = useMemo(() => ([{ key: 'temperature', title: 'Temperature', unit: '°C' }, { key: 'do', title: 'DO', unit: 'mg/L' }, { key: 'ph', title: 'pH', unit: 'pH' }] as const).map((parameter) => {
@@ -1123,6 +1123,8 @@ export function HistoryScreen() {
       to: `${to}T23:59:59.999+08:00`,
     }, { signal, onFirstPage: (rows) => setFirstPage({ key: historyKey, rows }) }),
     enabled: Boolean(tankId) && validRange,
+    staleTime: 60_000,
+    refetchInterval: false,
   });
   const partialRows = query.isLoading && firstPage?.key === historyKey ? firstPage.rows : null;
   const parameterValue = (reading: Reading, param: 'do' | 'temperature' | 'ph') => param === 'do' ? reading.doMgL : reading[param];
@@ -1243,13 +1245,14 @@ export function ReportsScreen() {
     queryKey: ['report-preview', user?.id, user?.role, selectedIds, from, to],
     enabled: validRange && selectedIds.length > 0 && Boolean(user),
     staleTime: 60_000,
-    queryFn: async () => {
+    refetchInterval: false,
+    queryFn: async ({ signal }) => {
       const [readingResults, alerts, thresholds, activityLogs, calibrationLogs, validationRows] = await Promise.all([
         Promise.all(selectedIds.map((id) => loadAllReadings(api, {
           tankId: id,
           from: start.toISOString(),
           to: end.toISOString(),
-        }))),
+        }, { signal }))),
         Promise.all(selectedIds.map((id) => api.listAlerts(id))),
         listConfiguredThresholds(),
         api.listActivityLogs(),

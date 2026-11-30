@@ -22,7 +22,7 @@ const state = vi.hoisted(() => ({
   selectedTank: null as null | { id: string; name: string; site: string; deviceId: string; rearingStartDate: string },
   additionalTanks: [] as Array<{ id: string; name: string; site: string; deviceId: string; rearingStartDate: string }>,
   hatchery: 'all',
-  queryOptions: [] as Array<{ queryKey: unknown[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean }>,
+  queryOptions: [] as Array<{ queryKey: unknown[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean; refetchInterval?: number | false }>,
   queryData: {} as Record<string, unknown>,
   queryLoading: {} as Record<string, boolean>,
   listReadings: vi.fn(),
@@ -52,7 +52,7 @@ vi.mock('react-native-paper', () => ({ Dialog: { Title: 'DialogTitle', Content: 
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('@react-navigation/bottom-tabs', () => ({ useBottomTabBarHeight: () => 0 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: { queryKey: string[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean }) => {
+  useQuery: (options: { queryKey: string[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean; refetchInterval?: number | false }) => {
     const { queryKey } = options;
     state.queryOptions.push(options);
     state.queries.push(queryKey[0]);
@@ -319,6 +319,7 @@ describe('monitoring and report views', () => {
     const nodes = elements(ReportsScreen());
     const preview = state.queryOptions.find((query) => query.queryKey[0] === 'report-preview');
     expect(preview?.queryKey).toEqual(['report-preview', 'user', 'manager', ['tank-b'], '2024-01-02', '2024-01-02']);
+    expect(preview?.refetchInterval).toBe(false);
     expect(nodes.filter((node) => node.type === 'RecordRow').map((node) => node.props.caption)).toEqual(['Tank Beta']);
     expect(nodes.some((node) => node.type === 'Card' && node.props.title === 'Readings in Range')).toBe(false);
   });
@@ -336,14 +337,16 @@ describe('trends and history readings', () => {
     TrendsScreen();
     const trends = state.queryOptions.find((query) => query.queryKey[0] === 'mobile-trends')!;
     expect(trends.queryKey).toHaveLength(4);
-    await trends.queryFn();
-    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', from: trends.queryKey[2], to: trends.queryKey[3], limit: 1000 }));
+    await trends.queryFn({ signal: new AbortController().signal });
+    expect(trends.refetchInterval).toBe(false);
+    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', from: trends.queryKey[2], to: trends.queryKey[3], limit: 1000 }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
     state.index = 0;
     state.values = [];
     HistoryScreen();
     const history = state.queryOptions.find((query) => query.queryKey[0] === 'history')!;
     await history.queryFn({ signal: new AbortController().signal });
-    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', to: `${history.queryKey[3]}T23:59:59.999+08:00`, limit: 1000 }));
+    expect(history.refetchInterval).toBe(false);
+    expect(state.listReadings).toHaveBeenLastCalledWith(expect.objectContaining({ tankId: 'tank-a', to: `${history.queryKey[3]}T23:59:59.999+08:00`, limit: 1000 }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it('shows recent history while the remaining pages are loading', async () => {

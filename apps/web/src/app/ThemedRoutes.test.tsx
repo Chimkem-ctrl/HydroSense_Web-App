@@ -240,7 +240,7 @@ describe('themed dashboard routes', () => {
     window.history.replaceState({}, '', '/history');
     render(<App />);
     expect(await screen.findByRole('cell', { name: display })).toBeInTheDocument();
-    expect(readings).toHaveBeenCalledWith(expect.objectContaining({ tankId: id }));
+    expect(readings).toHaveBeenCalledWith(expect.objectContaining({ tankId: id }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it('resets historical pagination when the header hatchery changes', async () => {
@@ -366,8 +366,8 @@ describe('themed dashboard routes', () => {
     expect(within(settings).queryByRole('combobox', { name: 'Hatchery' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: 'Hatchery' }));
     fireEvent.click(screen.getByRole('option', { name: 'Camiguin, Benoni Experimental Station' }));
+    await waitFor(() => expect(screen.getByText(/Benoni tank ·/)).toBeInTheDocument());
     const preview = screen.getByRole('heading', { name: 'Report Preview' }).closest('section')!;
-    expect(await within(preview).findByText(/Benoni tank ·/)).toBeInTheDocument();
     const reportId = preview.querySelector('.dash-report-id')?.textContent ?? '';
     expect(reportId).toMatch(/^RPT-\d{8}-[A-HJ-NP-Z2-9]{6}$/);
     expect(reportId).not.toContain('b');

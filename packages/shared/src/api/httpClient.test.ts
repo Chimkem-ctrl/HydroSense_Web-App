@@ -58,6 +58,22 @@ describe('HTTP API authorization errors', () => {
 });
 
 describe('HTTP API list responses', () => {
+  it('forwards cancellation without reporting a connection error', async () => {
+    const controller = new AbortController();
+    const abortError = new DOMException('Aborted', 'AbortError');
+    const fetchMock = vi.fn().mockRejectedValue(abortError);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      controller.abort();
+      await expect(new HttpApiClient('https://example.test').listReadings({}, { signal: controller.signal })).rejects.toBe(abortError);
+      expect(fetchMock).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ signal: controller.signal }));
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('normalizes numeric tank display names without changing descriptive names', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify([
       { id: '1', name: 'TANK 2' }, { id: '2', name: 'Tank 01' }, { id: '3', name: 'Nursery tank' },

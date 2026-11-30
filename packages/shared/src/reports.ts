@@ -97,7 +97,10 @@ export async function loadAllReadings(
 
   while (rows.size < rowCap) {
     if (options?.signal?.aborted) throw new Error('Reading request cancelled.');
-    const page = await api.listReadings({ tankId: input.tankId, from: input.from, to: pageTo, limit: pageSize });
+    const query = { tankId: input.tankId, from: input.from, to: pageTo, limit: pageSize };
+    const page = options?.signal
+      ? await api.listReadings(query, { signal: options.signal })
+      : await api.listReadings(query);
     if (options?.signal?.aborted) throw new Error('Reading request cancelled.');
     if (rows.size === 0 && page.length === pageSize) options?.onFirstPage?.(page);
     const beforePageSize = rows.size;
