@@ -21,7 +21,8 @@ with a snapshot for each new alert or escalation. Offline samples are replayed
 with cached thresholds; delayed alerts are marked in the web inbox, alert list,
 and Android push.
 
-Apply the live-monitoring migration before deploying the updated API, then
+Apply both the live-monitoring and monitoring Realtime authorization migrations
+before deploying the updated API, then
 release configured web and mobile clients and update the firmware. The Realtime
 server must support HTTP broadcast and private channel authorization. Configure
 the push dispatcher and its scheduler as described below. Samples without a
