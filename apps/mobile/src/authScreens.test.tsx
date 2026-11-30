@@ -21,11 +21,11 @@ vi.mock('react', async (importOriginal) => ({
   },
 }));
 vi.mock('react-native', () => ({
-  FlatList: 'FlatList', Linking: { openURL }, Pressable: 'Pressable', Text: 'Text',
+  FlatList: 'FlatList', Linking: { openURL }, Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
   TextInput: 'TextInput', View: 'View', useWindowDimensions: () => ({ width: 360 }),
 }));
 vi.mock('react-native-paper', () => ({ Dialog: { Title: 'Title', Content: 'Content', Actions: 'Actions' } }));
-vi.mock('lucide-react-native', () => ({ ChevronDown: 'ChevronDown', Eye: 'Eye', EyeOff: 'EyeOff' }));
+vi.mock('lucide-react-native', () => ({ Check: 'Check', ChevronDown: 'ChevronDown', Eye: 'Eye', EyeOff: 'EyeOff' }));
 vi.mock('./components/ui', () => ({
   Brand: 'Brand', Button: 'Button', Card: 'Card', GlassDialog: 'GlassDialog', Page: 'Page', createFormStyles: () => ({}),
 }));
@@ -42,9 +42,9 @@ vi.mock('./services/auth', async (importOriginal) => ({
   resendVerification: resend,
 }));
 
-import { LoginScreen, VerifyEmailScreen } from './authScreens';
+import { LoginScreen, SignUpScreen, VerifyEmailScreen } from './authScreens';
 
-type Props = { children?: ReactNode; label?: string; detail?: string; disabled?: boolean; onPress?: () => void };
+type Props = { children?: ReactNode; label?: string; detail?: string; disabled?: boolean; onPress?: () => void; accessibilityRole?: string; accessibilityState?: { checked?: boolean }; visible?: boolean };
 function find(node: ReactNode, predicate: (element: ReactElement<Props>) => boolean): ReactElement<Props> | undefined {
   if (!isValidElement<Props>(node)) return undefined;
   if (predicate(node)) return node;
@@ -71,6 +71,29 @@ beforeEach(() => {
 afterEach(() => {
   state.cleanups.forEach((cleanup) => cleanup());
   vi.useRealTimers();
+});
+
+describe('signup terms', () => {
+  it('requires agreement from the checkbox or dialog and allows withdrawing it', () => {
+    const navigation = {} as Parameters<typeof SignUpScreen>[0]['navigation'];
+    const renderSignup = () => {
+      state.index = 0;
+      return SignUpScreen({ navigation, route: { key: 'signup', name: 'SignUp' } });
+    };
+    let screen = renderSignup();
+    expect(find(screen, (element) => element.props.label === 'Sign up')?.props.disabled).toBe(true);
+    find(screen, (element) => element.props.accessibilityRole === 'checkbox')?.props.onPress?.();
+    screen = renderSignup();
+    expect(find(screen, (element) => element.props.accessibilityRole === 'checkbox')?.props.accessibilityState?.checked).toBe(true);
+    expect(find(screen, (element) => element.props.label === 'Sign up')?.props.disabled).toBe(false);
+    find(screen, (element) => element.props.accessibilityRole === 'checkbox')?.props.onPress?.();
+    screen = renderSignup();
+    expect(find(screen, (element) => element.props.label === 'Sign up')?.props.disabled).toBe(true);
+    find(screen, (element) => element.props.label === 'I agree')?.props.onPress?.();
+    screen = renderSignup();
+    expect(find(screen, (element) => element.props.accessibilityRole === 'checkbox')?.props.accessibilityState?.checked).toBe(true);
+    expect(find(screen, (element) => element.props.label === 'Sign up')?.props.disabled).toBe(false);
+  });
 });
 
 describe('email verification screen', () => {

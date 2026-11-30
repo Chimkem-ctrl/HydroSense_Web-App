@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { FlatList, Linking, Pressable, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, Linking, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Dialog } from 'react-native-paper';
-import { ChevronDown, Eye, EyeOff } from 'lucide-react-native';
-import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, addressBarangays, addressCities, formatSignupPhone } from '@hydrosense/shared';
+import { Check, ChevronDown, Eye, EyeOff } from 'lucide-react-native';
+import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, SIGNUP_TERMS, addressBarangays, addressCities, formatSignupPhone } from '@hydrosense/shared';
 import type { PhoneCountryCode } from '@hydrosense/shared';
 import type { RootStackParamList } from './navigation';
 import { Brand, Button, Card, createFormStyles, GlassDialog, Page } from './components/ui';
@@ -210,13 +210,16 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
       <AuthField label="Password" value={values.password} onChange={(v) => setField('password', v)} secure placeholder="At least 8 characters" />
       <AuthField label="Confirm password" value={values.confirmPassword} onChange={(v) => setField('confirmPassword', v)} secure placeholder="Re-enter your password" />
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: uiScale.spacing[1] }}>
-        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: values.termsAccepted }} onPress={() => setField('termsAccepted', !values.termsAccepted)} style={{ minHeight: 48, justifyContent: 'center', paddingVertical: uiScale.spacing[2] }}>
-          <Text style={{ color: authColors.ink }}>{values.termsAccepted ? '[x]' : '[ ]'} I have read and agree to the</Text>
+        <Pressable accessibilityRole="checkbox" accessibilityLabel="I have read and agree to the Terms and Conditions" accessibilityState={{ checked: values.termsAccepted }} onPress={() => setField('termsAccepted', !values.termsAccepted)} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[2], paddingVertical: uiScale.spacing[2] }}>
+          <View style={{ width: 20, height: 20, borderRadius: 5, borderWidth: 1.5, borderColor: values.termsAccepted ? authColors.accent : authColors.border, backgroundColor: values.termsAccepted ? authColors.accent : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
+            {values.termsAccepted && <Check size={14} color={authColors.background} />}
+          </View>
+          <Text style={{ color: authColors.ink }}>I have read and agree to the</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={() => setShowTerms(true)} style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: uiScale.spacing[2] }}><Text style={{ color: authColors.accent, fontWeight: '700' }}>Terms and Conditions</Text></Pressable>
       </View>
       <Message text={error} />
-      <Button label={busy ? 'Submitting…' : 'Sign up'} disabled={busy} onPress={() => void submit()} />
+      <Button label={busy ? 'Submitting…' : 'Sign up'} disabled={busy || !values.termsAccepted} onPress={() => void submit()} />
       <Pressable accessibilityRole="link" accessibilityLabel="Already a member? Sign in here" disabled={busy} onPress={() => navigation.navigate('Login')} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: authColors.muted, textAlign: 'center' }}>Already a member? <Text style={{ color: authColors.accent, fontWeight: '700' }}>Sign in here</Text></Text>
       </Pressable>
@@ -224,11 +227,14 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
     <GlassDialog visible={showTerms} onDismiss={() => setShowTerms(false)}>
       <Dialog.Title style={{ marginTop: 24 }}>Terms and Conditions</Dialog.Title>
       <Dialog.Content>
-        <Text>The web app currently provides the following demo terms:</Text>
-        <Text style={{ marginTop: 10 }}>This is a demonstration application. Account details and password hashes are saved in this browser only. There is no server-side authentication or account recovery. Do not enter real passwords or sensitive personal information.</Text>
-        <Text style={{ marginTop: 10, color: colors.critical }}>These demo terms do not describe this mobile form: it sends account details to the configured backend. Production terms have not been provided.</Text>
+        <ScrollView style={{ maxHeight: 260 }}>
+          {SIGNUP_TERMS.map((paragraph) => <Text key={paragraph} style={{ marginBottom: 12, color: colors.ink }}>{paragraph}</Text>)}
+        </ScrollView>
       </Dialog.Content>
-      <Dialog.Actions><Button label="Close" secondary onPress={() => setShowTerms(false)} /></Dialog.Actions>
+      <Dialog.Actions>
+        <Button label="Close" secondary onPress={() => setShowTerms(false)} />
+        <Button label="I agree" onPress={() => { setField('termsAccepted', true); setShowTerms(false); }} />
+      </Dialog.Actions>
     </GlassDialog>
   </Page>;
 }

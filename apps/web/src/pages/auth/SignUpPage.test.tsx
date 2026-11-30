@@ -96,7 +96,30 @@ describe('signup phone fields', () => {
     render(<MemoryRouter><SignUpPage /></MemoryRouter>);
     fireEvent.click(screen.getByRole('button', { name: 'Terms and Conditions' }));
     expect(document.body.querySelector('.terms-modal')).toBeInTheDocument();
+    expect(screen.getByText(/Your registration details are submitted to HydroSense/)).toBeInTheDocument();
+    expect(screen.queryByText(/demonstration application/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(document.body.querySelector('.terms-modal')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign up' })).toBeDisabled();
+  });
+
+  it('requires explicit agreement and disables signup again when agreement is withdrawn', () => {
+    const signUp = vi.spyOn(authService, 'signUp');
+    render(<MemoryRouter><SignUpPage /></MemoryRouter>);
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText('Contact number', { exact: true }), { target: { value: '0917 555 0100' } });
+    fireEvent.change(screen.getByLabelText('Emergency contact number', { exact: true }), { target: { value: '0917 555 0101' } });
+    const agreement = screen.getByRole('checkbox', { name: 'I have read and agree to the Terms and Conditions' });
+    const submit = screen.getByRole('button', { name: 'Sign up' });
+    expect(submit).toBeEnabled();
+    fireEvent.click(agreement);
+    expect(submit).toBeDisabled();
+    fireEvent.submit(submit.closest('form')!);
+    expect(signUp).not.toHaveBeenCalled();
+    expect(screen.getByText('You must accept the Terms and Conditions.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Terms and Conditions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'I agree' }));
+    expect(agreement).toBeChecked();
+    expect(submit).toBeEnabled();
   });
 });
