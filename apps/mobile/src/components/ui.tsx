@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useRef, useState } from 'react';
 import type { ComponentProps, ComponentRef, PropsWithChildren, ReactNode, RefObject } from 'react';
-import { ActivityIndicator, Image, Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { TextInputFocusEvent } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { BlurTargetView, BlurView } from 'expo-blur';
@@ -39,9 +39,16 @@ function glassBlur(blurTarget: RefObject<ComponentRef<typeof View> | null> | nul
     : <BlurView blurTarget={blurTarget ?? undefined} blurMethod="dimezisBlurView" tint={auth ? 'dark' : Platform.OS === 'ios' ? 'systemUltraThinMaterial' : 'default'} intensity={auth ? 8 : Platform.OS === 'android' ? androidBlurIntensity : 25} blurReductionFactor={auth ? 1 : androidBlurReduction} style={[StyleSheet.absoluteFill, styles.cardBlur]} pointerEvents="none" />;
 }
 
-export function scrollFocusedInputIntoView(scrollRef: RefObject<ComponentRef<typeof ScrollView> | null>, event: TextInputFocusEvent) {
+function scrollInputIntoView(scrollRef: RefObject<ComponentRef<typeof ScrollView> | null>, target: number) {
   if (Platform.OS === 'web') return;
-  scrollRef.current?.scrollResponderScrollNativeHandleToKeyboard(event.nativeEvent.target, uiScale.spacing[5], true);
+  const scroll = scrollRef.current;
+  scroll?.measureInWindow((_x, y) => {
+    if (scrollRef.current === scroll) scroll.scrollResponderScrollNativeHandleToKeyboard(target, y + uiScale.spacing[5], true);
+  });
+}
+
+export function scrollFocusedInputIntoView(scrollRef: RefObject<ComponentRef<typeof ScrollView> | null>, event: TextInputFocusEvent) {
+  scrollInputIntoView(scrollRef, event.nativeEvent.target);
 }
 
 export function Page({ children, auth = false, redesigned = false, bottomPadding, maxWidth }: PropsWithChildren<{ auth?: boolean; redesigned?: boolean; bottomPadding?: number; maxWidth?: number }>) {
@@ -50,33 +57,34 @@ export function Page({ children, auth = false, redesigned = false, bottomPadding
   const tabBarVisible = useContext(TabBarVisibleContext);
   const authBlurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
-  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const pageRef = useRef<ComponentRef<typeof View> | null>(null);
+  const focusedInput = useRef<number | null>(null);
+  const [keyboardOffset, setKeyboardOffset] = useState(0);
   const styles = createStyles(colors);
-  useEffect(() => {
-    if (Platform.OS === 'web') return undefined;
-    const show = Keyboard.addListener('keyboardDidShow', (event) => setKeyboardHeight(event.endCoordinates.height));
-    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardHeight(0));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
-  const content = <KeyboardAvoidingView style={styles.background} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+  const measurePage = () => {
+    if (Platform.OS !== 'web') pageRef.current?.measureInWindow((_x, y) => setKeyboardOffset(y));
+  };
+  const content = <KeyboardAvoidingView style={styles.background} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={keyboardOffset}>
       <SafeAreaView style={styles.safe} edges={auth ? ['top', 'left', 'right', 'bottom'] : tabBarVisible ? ['left', 'right'] : ['left', 'right', 'bottom']}>
-        <ScrollView ref={scrollRef} style={styles.background} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.scroll, auth && styles.authScroll, { paddingBottom: keyboardHeight }]} onFocusCapture={(event) => scrollFocusedInputIntoView(scrollRef, event)}>
+        <ScrollView ref={scrollRef} style={styles.background} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.scroll, auth && styles.authScroll]}
+          onFocusCapture={(event) => { focusedInput.current = event.nativeEvent.target; scrollFocusedInputIntoView(scrollRef, event); }}
+          onBlurCapture={(event) => { if (focusedInput.current === event.nativeEvent.target) focusedInput.current = null; }}
+          onKeyboardDidShow={() => {
+            requestAnimationFrame(() => { if (focusedInput.current !== null) scrollInputIntoView(scrollRef, focusedInput.current); });
+          }}>
           <View style={[styles.page, redesigned && { gap: uiScale.spacing[2] }, { paddingHorizontal: width >= 600 ? uiScale.spacing[6] : uiScale.spacing[4] }, bottomPadding !== undefined && { paddingBottom: bottomPadding }, auth && styles.authPage, maxWidth !== undefined && { maxWidth }]}>{children}</View>
         </ScrollView>
       </SafeAreaView>
     </KeyboardAvoidingView>;
   return auth
-    ? <View style={[styles.background, styles.authBackground, { minHeight: height }]}>
+    ? <View ref={pageRef} onLayout={measurePage} style={[styles.background, styles.authBackground, Platform.OS === 'web' && { minHeight: height }]}>
       <BlurTargetView ref={authBlurTarget} style={styles.authBackdrop} pointerEvents="none">
         <Image source={oceanImage} resizeMode="cover" style={styles.authBackdropImage} accessible={false} />
         <LinearGradient colors={[authColors.scrimTop, authColors.scrimBottom]} style={StyleSheet.absoluteFill} />
       </BlurTargetView>
       <BlurTargetContext.Provider value={authBlurTarget}>{content}</BlurTargetContext.Provider>
     </View>
-    : <RedesignedContext.Provider value={redesigned}><View style={styles.background}>{content}</View></RedesignedContext.Provider>;
+    : <RedesignedContext.Provider value={redesigned}><View ref={pageRef} onLayout={measurePage} style={styles.background}>{content}</View></RedesignedContext.Provider>;
 }
 
 export function Brand({ compact = false, showCaption = !compact, onLogoPress, logoExpanded, auth = false }: { compact?: boolean; showCaption?: boolean; onLogoPress?: () => void; logoExpanded?: boolean; auth?: boolean }) {

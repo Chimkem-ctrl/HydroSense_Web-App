@@ -2,7 +2,7 @@ import { Children, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ panel: null as string | null, role: 'operator' as 'operator' | 'manager' | 'admin', mode: 'light' as 'light' | 'dark', width: 390, height: 844, headerLayout: { height: 67, rowY: 8, rowHeight: 48 }, insets: { top: 24, bottom: 34, left: 0, right: 0 }, platform: 'android', alerts: [] as Array<{ id: string; status: string; severity: string; parameter: string; value: string; threshold: string }>, tanksLoading: false, tanksError: null as Error | null, refetchTanks: vi.fn(), setPanel: vi.fn(), setTankId: vi.fn() }));
+const state = vi.hoisted(() => ({ panel: null as string | null, role: 'operator' as 'operator' | 'manager' | 'admin', mode: 'light' as 'light' | 'dark', width: 390, height: 844, headerLayout: { height: 67, rowY: 8, rowHeight: 48 }, insets: { top: 24, bottom: 34, left: 0, right: 0 }, platform: 'android', alerts: [] as Array<{ id: string; status: string; severity: string; parameter: string; value: string; threshold: string }>, chatThreads: [] as Array<{ unreadCount: number }>, chatError: false, queryOptions: [] as Array<{ queryKey: unknown[]; enabled?: boolean; refetchInterval?: number }>, tanksLoading: false, tanksError: null as Error | null, refetchTanks: vi.fn(), setPanel: vi.fn(), setTankId: vi.fn() }));
 vi.mock('react', async (importOriginal) => {
   const react = await importOriginal<typeof import('react')>();
   return {
@@ -23,7 +23,10 @@ vi.mock('react-native', () => ({
   useWindowDimensions: () => ({ width: state.width, height: state.height }),
 }));
 vi.mock('@react-native-community/netinfo', () => ({ default: { addEventListener: vi.fn() } }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[0] === 'alerts' ? state.alerts : [], isError: false }) }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: (options: { queryKey: string[]; enabled?: boolean; refetchInterval?: number }) => {
+  state.queryOptions.push(options);
+  return { data: options.queryKey[0] === 'alerts' ? state.alerts : options.queryKey[0] === 'mobile-chat' ? state.chatThreads : [], isError: options.queryKey[0] === 'mobile-chat' && state.chatError };
+} }));
 vi.mock('lucide-react-native', () => Object.fromEntries([
   'Activity', 'AlertTriangle', 'ArrowLeft', 'Bell', 'Check', 'ChevronDown', 'ClipboardList', 'Database', 'FileText',
   'LayoutDashboard', 'LogOut', 'MapPin', 'Menu', 'MessageCircle', 'Sliders', 'UserRound', 'Users', 'Waves', 'Wifi', 'WifiOff', 'X',
@@ -31,8 +34,9 @@ vi.mock('lucide-react-native', () => Object.fromEntries([
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => state.insets }));
 vi.mock('react-native-paper', () => ({ Menu: 'PaperMenu' }));
 vi.mock('../services/client', () => ({ api: {}, listPendingAccounts: vi.fn(), liveClient: null }));
+vi.mock('../services/chat', () => ({ mobileChat: { threads: vi.fn() } }));
 vi.mock('../state', () => ({
-  useSession: () => ({ user: { name: 'Test User', role: state.role }, signOut: vi.fn() }),
+  useSession: () => ({ user: { id: 'user', name: 'Test User', role: state.role }, signOut: vi.fn() }),
   useTankSelection: () => ({ tanks: [{ id: '1', name: 'Tank 01', site: 'Site' }], tankId: '1', setTankId: state.setTankId, isLoading: state.tanksLoading, error: state.tanksError, refetch: state.refetchTanks }),
 }));
 vi.mock('../theme', () => ({
@@ -79,6 +83,9 @@ beforeEach(() => {
   state.insets = { top: 24, bottom: 34, left: 0, right: 0 };
   state.platform = 'android';
   state.alerts = [];
+  state.chatThreads = [];
+  state.chatError = false;
+  state.queryOptions = [];
   state.setPanel.mockClear();
   state.setTankId.mockClear();
   vi.mocked(props.navigation.navigate).mockClear();
@@ -118,6 +125,26 @@ describe('account profile controls', () => {
     expect(elements(buttons[chatIndex + 1], 'Pressable').some((item) => String(item.props.accessibilityLabel).includes('open alerts'))).toBe(true);
     (buttons[chatIndex].props.onPress as () => void)();
     expect(props.navigation.navigate).toHaveBeenCalledWith('Chat');
+  });
+
+  it('shows the total unread chat count and polls outside the chat screen', () => {
+    state.chatThreads = [{ unreadCount: 2 }, { unreadCount: 3 }];
+    const root = HeaderToolbar(props);
+    const chat = elements(root, 'Pressable').find((item) => item.props.accessibilityLabel === 'Open chat, 5 unread messages');
+    expect(chat).toBeDefined();
+    expect(elements(chat, 'Text').map((item) => item.props.children)).toContain(5);
+    expect(state.queryOptions.find((option) => option.queryKey[0] === 'mobile-chat')).toMatchObject({
+      queryKey: ['mobile-chat', 'threads', 'user'], enabled: true, refetchInterval: 10_000,
+    });
+    state.chatThreads = [{ unreadCount: 120 }];
+    expect(elements(HeaderToolbar(props), 'Text').some((item) => item.props.children === '99+')).toBe(true);
+    state.chatThreads = [];
+    expect(elements(HeaderToolbar(props), 'Pressable').some((item) => item.props.accessibilityLabel === 'Open chat')).toBe(true);
+  });
+
+  it('reports when the unread count could not be loaded', () => {
+    state.chatError = true;
+    expect(elements(HeaderToolbar(props), 'Pressable').some((item) => item.props.accessibilityLabel === 'Open chat, unread messages unavailable')).toBe(true);
   });
 
   it('keeps touch targets full-size and repositions notifications on narrow screens', () => {

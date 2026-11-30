@@ -38,7 +38,7 @@ vi.mock('../theme', () => ({
 
 import { BlurTargetContext, Brand, CalendarFilterField, Card, Chip, FilterField, GlassDialog, Page } from './ui';
 
-type ElementProps = { children?: ReactNode; style?: unknown; contentContainerStyle?: unknown; resizeMode?: string; intensity?: number; blurReductionFactor?: number; tint?: string; ref?: unknown; accessibilityLabel?: string; accessibilityState?: unknown; onChangeText?: (value: string) => void; onPress?: () => void; edges?: string[]; behavior?: string; keyboardShouldPersistTaps?: string; keyboardDismissMode?: string; automaticallyAdjustKeyboardInsets?: boolean; onFocusCapture?: unknown; pointerEvents?: string };
+type ElementProps = { children?: ReactNode; style?: unknown; contentContainerStyle?: unknown; resizeMode?: string; intensity?: number; blurReductionFactor?: number; tint?: string; ref?: unknown; accessibilityLabel?: string; accessibilityState?: unknown; onChangeText?: (value: string) => void; onPress?: () => void; edges?: string[]; behavior?: string; keyboardShouldPersistTaps?: string; keyboardDismissMode?: string; onFocusCapture?: (event: { nativeEvent: { target: number } }) => void; onBlurCapture?: (event: { nativeEvent: { target: number } }) => void; onKeyboardDidShow?: () => void; pointerEvents?: string };
 
 function findElement(node: ReactNode, type: string): ReactElement<ElementProps> | undefined {
   if (!isValidElement<ElementProps>(node)) return undefined;
@@ -138,12 +138,45 @@ describe('page background layers', () => {
     expect(findElement(page, 'KeyboardAvoidingView')?.props.behavior).toBe('height');
     expect(scroll?.props.keyboardShouldPersistTaps).toBe('handled');
     expect(scroll?.props.keyboardDismissMode).toBe('on-drag');
-    expect(scroll?.props.automaticallyAdjustKeyboardInsets).toBe(true);
     expect(typeof scroll?.props.onFocusCapture).toBe('function');
 
     themeState.platform = 'ios';
     try {
       expect(findElement(Page({ children: 'Content' }), 'KeyboardAvoidingView')?.props.behavior).toBe('padding');
+    } finally {
+      themeState.platform = 'android';
+    }
+  });
+
+  it('scrolls the focused field using the viewport position after the keyboard appears', () => {
+    const page = Page({ children: 'Content' });
+    const scroll = findElement(page, 'ScrollView');
+    const scrollToInput = vi.fn();
+    const scrollRef = scroll?.props.ref as { current: unknown };
+    scrollRef.current = {
+      measureInWindow: (callback: (x: number, y: number) => void) => callback(0, 140),
+      scrollResponderScrollNativeHandleToKeyboard: scrollToInput,
+    };
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
+    try {
+      scroll?.props.onFocusCapture?.({ nativeEvent: { target: 42 } });
+      scroll?.props.onKeyboardDidShow?.();
+      expect(scrollToInput).toHaveBeenCalledTimes(2);
+      expect(scrollToInput).toHaveBeenLastCalledWith(42, 164, true);
+      scroll?.props.onBlurCapture?.({ nativeEvent: { target: 42 } });
+      scroll?.props.onKeyboardDidShow?.();
+      expect(scrollToInput).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('allows the native authentication page to shrink when the keyboard opens', () => {
+    const page = Page({ auth: true, children: 'Content' });
+    expect(flattenStyle(page.props.style).minHeight).toBeUndefined();
+    themeState.platform = 'web';
+    try {
+      expect(flattenStyle(Page({ auth: true, children: 'Content' }).props.style).minHeight).toBe(900);
     } finally {
       themeState.platform = 'android';
     }
@@ -253,7 +286,7 @@ describe('page background layers', () => {
   it('fills the authentication viewport with a covered image behind scrolling content', () => {
     const page = Page({ auth: true, children: 'Content' });
     const target = findElement(page, 'blur-target');
-    expect(flattenStyle(page.props.style)).toMatchObject({ minHeight: 900, width: '100%' });
+    expect(flattenStyle(page.props.style)).toMatchObject({ flex: 1, width: '100%' });
     expect(flattenStyle(target?.props.style)).toMatchObject({ position: 'absolute', width: '100%', height: '100%' });
     const image = findElement(target, 'Image');
     expect(image?.props.resizeMode).toBe('cover');

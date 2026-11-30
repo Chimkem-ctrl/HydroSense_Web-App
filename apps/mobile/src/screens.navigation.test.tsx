@@ -217,6 +217,63 @@ describe('monitoring and report views', () => {
     }));
   });
 
+  it('filters activity records and CSV by selected tank while retaining its hatchery-wide events', async () => {
+    const second = { ...tank, id: 'tank-b', name: 'Tank Beta' };
+    const otherSite = { ...tank, id: 'tank-c', name: 'Tank Gamma', site: 'Benoni' };
+    state.role = 'admin';
+    state.allTanks = [tank, second, otherSite];
+    state.additionalTanks = [second, otherSite];
+    const common = { kind: 'OPERATION', occurredAt: '2026-01-01T00:00:00Z', operator: 'Operator', notes: '' };
+    state.queryData['activity-logs'] = [
+      { ...common, id: 'a', tankId: tank.id, type: 'Alpha operation' },
+      { ...common, id: 'b', tankId: second.id, type: 'Beta operation' },
+      { ...common, id: 'c', tankId: otherSite.id, type: 'Gamma operation' },
+      { ...common, id: 's', tankId: 'hatchery', hatcheryId: 'camiguin-sagay', type: 'Sagay event' },
+      { ...common, id: 'n', tankId: 'hatchery', hatcheryId: 'camiguin-benoni', type: 'Benoni event' },
+      { ...common, id: 'legacy', tankId: 'hatchery', type: 'Legacy event' },
+    ];
+    let nodes = elements(ActivityLogsScreen());
+    let texts = textValues(nodes);
+    expect(texts).toContain('Alpha operation');
+    expect(texts).toContain('Sagay event');
+    expect(texts).toContain('Legacy event');
+    expect(texts).not.toContain('Beta operation');
+    expect(texts).not.toContain('Benoni event');
+
+    state.selectedTank = second;
+    state.index = 0;
+    nodes = elements(ActivityLogsScreen());
+    texts = textValues(nodes);
+    expect(texts).toContain('Beta operation');
+    expect(texts).toContain('Sagay event');
+    expect(texts).not.toContain('Alpha operation');
+    expect(texts).not.toContain('Gamma operation');
+    expect(texts).not.toContain('Benoni event');
+    (nodes.find((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Share CSV')!.props.onPress as () => void)();
+    await vi.waitFor(() => expect(state.shareAsync).toHaveBeenCalledOnce());
+    const csv = new TextDecoder().decode(toByteArray(state.writeAsStringAsync.mock.calls[0][1] as string));
+    expect(csv).toContain('Beta operation');
+    expect(csv).toContain('Sagay event');
+    expect(csv).not.toContain('Alpha operation');
+    expect(csv).not.toContain('Benoni event');
+
+    state.selectedTank = otherSite;
+    state.hatchery = 'camiguin-benoni';
+    state.index = 0;
+    texts = textValues(elements(ActivityLogsScreen()));
+    expect(texts).toContain('Gamma operation');
+    expect(texts).toContain('Benoni event');
+    expect(texts).not.toContain('Sagay event');
+    expect(texts).not.toContain('Legacy event');
+
+    state.selectedTank = null;
+    state.index = 0;
+    texts = textValues(elements(ActivityLogsScreen()));
+    expect(texts).toContain('Benoni event');
+    expect(texts).not.toContain('Gamma operation');
+    expect(texts).not.toContain('Sagay event');
+  });
+
   it('distinguishes an unavailable SD card from an empty sync queue', () => {
     state.queryData['device-statuses'] = [{ ...device, reportedFields: ['wifiRssi'], storageAvailable: false }];
     const connection = elements(renderHome()).find((node) => node.type === 'Card' && node.props.title === 'Device Connection')!;
