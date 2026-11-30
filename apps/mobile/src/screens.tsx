@@ -11,13 +11,14 @@ import { Activity, AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, Chevr
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { fromByteArray } from 'base64-js';
+import { exportCsv } from './services/csvExport';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import {
   ACTIVITY_EVENT_TYPES,
   ACTIVITY_OPERATION_TYPES,
-  activityHatcheryName,
+  activityLogCsvRows,
   activityInHatchery,
   buildReport,
   calculateTrendStatistics,
@@ -42,6 +43,7 @@ import {
   readingFreshness,
   recentWifiSignal,
   rearingDay,
+  trendCsvRows,
   resolveAlertWithActivityLog,
   safeRangeGauge,
   DEFAULT_THRESHOLDS,
@@ -573,6 +575,7 @@ export function TrendsScreen() {
   const [customTo, setCustomTo] = useState(() => getManilaDateString());
   const [expanded, setExpanded] = useState<MeasuredParameter | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [chooseTrendExport, setChooseTrendExport] = useState(false);
   const today = getManilaDateString();
   const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T00:00:00+08:00`)) && getManilaDateString(new Date(`${value}T00:00:00+08:00`)) === value;
   const validRange = days !== 0 || (validDate(customFrom) && validDate(customTo) && customFrom <= customTo && customTo <= today);
@@ -621,15 +624,12 @@ export function TrendsScreen() {
   const latest = expanded ? [...rows].reverse().find((row) => isValidMeasurement(expanded, parameterValue(row, expanded))) : undefined;
   const latestRows = parameters.map((parameter) => [...rows].reverse().find((row) => isValidMeasurement(parameter.key, parameterValue(row, parameter.key))));
   const metricGrid = (items: Array<[string, string]>) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: uiScale.spacing[3], rowGap: uiScale.spacing[3] }}>{items.map(([label, value]) => <View key={label} style={{ width: '50%', minWidth: 0, gap: uiScale.spacing[1] }}><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{label}</Text><Text style={{ color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Text></View>)}</View>;
-  async function shareTrends() {
+  async function shareTrends(parameter: TrendParameter) {
+    setChooseTrendExport(false);
     setExporting(true);
     try {
-      if (!FileSystem.documentDirectory || !(await Sharing.isAvailableAsync())) throw new Error('File sharing is not available on this device.');
-      const csv = toCsv([['Time PHT', 'Temperature', 'DO', 'pH'], ...rows.map((row) => [formatManilaDateTime(row.timestamp), row.temperature, row.doMgL, row.ph])]);
-      const encoded = encodeURIComponent(csv).replace(/%([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-      const fileUri = `${FileSystem.documentDirectory}hydrosense-trends-${Date.now()}.csv`;
-      await FileSystem.writeAsStringAsync(fileUri, fromByteArray(Uint8Array.from(encoded, (character) => character.charCodeAt(0))), { encoding: FileSystem.EncodingType.Base64 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Share trend readings' });
+      const csv = toCsv(trendCsvRows(rows, parameter, selectedTank, tankId));
+      await exportCsv(csv, `hydrosense-${parameter.key}-trends-${Date.now()}.csv`, `Share ${parameter.title} trend readings`);
     } catch (error) {
       Alert.alert('Export failed', error instanceof Error ? error.message : 'Could not share trend readings.');
     } finally {
@@ -639,7 +639,16 @@ export function TrendsScreen() {
   const exportDisabled = exporting || !validRange || readings.isLoading || readings.isError || !rows.length || Boolean(readings.data?.truncated);
   return <Page>
     <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `Showing trends for ${hatcheryLabel(selectedTank.site)} · ${selectedTank.name}.` : 'Select a location and tank to view trends.'}>Trends</Title>
-    <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => void shareTrends()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
+    <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => setChooseTrendExport(true)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
+    <GlassDialog solid visible={chooseTrendExport} onDismiss={() => setChooseTrendExport(false)}>
+      <Dialog.Title style={{ color: colors.ink }}>Choose trend parameter</Dialog.Title>
+      <Dialog.Content>
+        <View style={{ gap: uiScale.spacing[2] }}>
+          {parameters.map((parameter) => <Button key={parameter.key} label={`${parameter.title} (${parameter.unit})`} secondary onPress={() => void shareTrends(parameter)} />)}
+        </View>
+      </Dialog.Content>
+      <Dialog.Actions><Button label="Cancel" secondary onPress={() => setChooseTrendExport(false)} /></Dialog.Actions>
+    </GlassDialog>
     {!validRange ? <StateMessage message="Enter valid dates in YYYY-MM-DD format, from no later than to, and not after today (PHT)." /> : tanksLoading || (Boolean(tankId) && (readings.isLoading || alerts.isLoading)) || thresholds.isLoading ? <StateMessage message="Loading trend data…" loading /> : tanksError ? <Card><StateMessage message={`Could not load tanks: ${tanksError.message}`} /><Button label="Retry" secondary onPress={refetchTanks} /></Card> : !tankId ? <StateMessage message="No tanks are available for the selected hatchery." /> : readings.isError || thresholds.isError || alerts.isError ? <Card><StateMessage message={`Could not load trends: ${(readings.error ?? thresholds.error ?? alerts.error)?.message}`} /><Button label="Retry" secondary onPress={() => { void readings.refetch(); void thresholds.refetch(); void alerts.refetch(); }} /></Card> : <>
       {readings.data?.truncated && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Some readings could not be loaded. Statistics are incomplete; select a shorter range to export.</Text>}
       <View accessibilityLabel="Latest sensor readings" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>
@@ -805,15 +814,8 @@ export function ActivityLogsScreen() {
   async function shareLogs() {
     setExportingLogs(true);
     try {
-      if (!FileSystem.documentDirectory || !(await Sharing.isAvailableAsync())) throw new Error('File sharing is not available on this device.');
-      const csv = toCsv([
-        ['Hatchery', 'Time (PHT)', 'Kind', 'Type', 'Tank / scope', 'Details', 'Operator', 'Water change (%)', 'Water source', 'Impact', 'DO (mg/L)', 'Temperature (°C)', 'pH', 'Salinity (ppt)', 'Ammonia (mg/L)', 'Method'],
-        ...filteredLogs.map((log) => [hatcheryLabel(activityHatcheryName(log, allTanks)), log.occurredAt && Number.isFinite(Date.parse(log.occurredAt)) ? formatManilaDateTime(log.occurredAt) : 'Unavailable', log.kind ?? '', log.type ?? '', log.tankId === 'hatchery' ? 'Hatchery-wide' : tankNames.get(log.tankId) ?? log.tankId ?? '', log.notes ?? '', log.operator ?? '', log.waterChangePercent, log.waterSource, log.impact, log.manualReadings?.dissolvedOxygen, log.manualReadings?.temperature, log.manualReadings?.ph, log.manualReadings?.salinity, log.manualReadings?.ammonia, log.manualReadings?.method]),
-      ]);
-      const encoded = encodeURIComponent(csv).replace(/%([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-      const fileUri = `${FileSystem.documentDirectory}hydrosense-activity-logs-${Date.now()}.csv`;
-      await FileSystem.writeAsStringAsync(fileUri, fromByteArray(Uint8Array.from(encoded, (character) => character.charCodeAt(0))), { encoding: FileSystem.EncodingType.Base64 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Share activity logs' });
+      const csv = toCsv(activityLogCsvRows(filteredLogs, allTanks));
+      await exportCsv(csv, `hydrosense-activity-logs-${Date.now()}.csv`, 'Share activity logs');
     } catch (error) {
       Alert.alert('Export failed', error instanceof Error ? error.message : 'Could not share activity logs.');
     } finally {
@@ -1048,15 +1050,17 @@ function ManualEntryCard() {
   const { tankId } = useTankSelection();
   const { user } = useSession();
   const queryClient = useQueryClient();
-  const [salinity, setSalinity] = useState('');
-  const [ammonia, setAmmonia] = useState('');
+  const [dissolvedOxygen, setDissolvedOxygen] = useState('');
+  const [temperature, setTemperature] = useState('');
+  const [ph, setPh] = useState('');
   const [notes, setNotes] = useState('');
   const mutation = useMutation({
     mutationFn: async () => {
       const values = {
-        ...(salinity.trim() ? { salinity: Number(salinity) } : {}),
-        ...(ammonia.trim() ? { ammonia: Number(ammonia) } : {}),
-        method: 'Field test kit / refractometer',
+        ...(dissolvedOxygen.trim() ? { dissolvedOxygen: Number(dissolvedOxygen) } : {}),
+        ...(temperature.trim() ? { temperature: Number(temperature) } : {}),
+        ...(ph.trim() ? { ph: Number(ph) } : {}),
+        method: 'Manual field check',
       };
       const entry: Omit<ActivityLog, 'id' | 'occurredAt'> = {
         tankId,
@@ -1068,12 +1072,11 @@ function ManualEntryCard() {
       };
       const issues = validateActivityLog(entry);
       if (!tankId || issues.length) throw new Error(issues[0]?.message ?? 'Select a tank first.');
-      if (salinity && (!Number.isFinite(Number(salinity)) || Number(salinity) < 0 || Number(salinity) > 100)) throw new Error('Salinity must be between 0 and 100 ppt.');
-      if (ammonia && (!Number.isFinite(Number(ammonia)) || Number(ammonia) < 0 || Number(ammonia) > 100)) throw new Error('Ammonia must be between 0 and 100.');
+      if (!dissolvedOxygen.trim() && !temperature.trim() && !ph.trim()) throw new Error('Enter at least one field reading.');
       return api.createActivityLog(entry);
     },
     onSuccess: async () => {
-      setSalinity(''); setAmmonia(''); setNotes('');
+      setDissolvedOxygen(''); setTemperature(''); setPh(''); setNotes('');
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['activity-logs'] }),
       ]);
@@ -1081,8 +1084,9 @@ function ManualEntryCard() {
     },
   });
   return <Card title="Field Water-Quality Entry">
-    <Field label="Salinity (ppt)" value={salinity} onChangeText={setSalinity} keyboardType="numeric" placeholder="Optional" />
-    <Field label="Ammonia (mg/L)" value={ammonia} onChangeText={setAmmonia} keyboardType="numeric" placeholder="Optional" />
+    <Field label="Dissolved oxygen (mg/L)" value={dissolvedOxygen} onChangeText={setDissolvedOxygen} keyboardType="numeric" placeholder="Optional" />
+    <Field label="Temperature (°C)" value={temperature} onChangeText={setTemperature} keyboardType="numeric" placeholder="Optional" />
+    <Field label="pH" value={ph} onChangeText={setPh} keyboardType="numeric" placeholder="Optional" />
     <Field label="Notes (required)" value={notes} onChangeText={setNotes} placeholder="At least 4 characters" />
     <Button label="Save field readings" disabled={mutation.isPending} onPress={() => mutation.mutate()} />
     {mutation.isError && <Text style={{ color: colors.critical }}>{mutation.error.message}</Text>}
@@ -1313,7 +1317,6 @@ export function ReportsScreen() {
       if (!user || !can(user.role, 'exportReports')) throw new Error('You do not have permission to export reports.');
       if (!validRange) throw new Error('Enter a valid start and end date in YYYY-MM-DD format.');
       if (!selectedIds.length) throw new Error('Select at least one tank.');
-      if (!FileSystem.documentDirectory || !(await Sharing.isAvailableAsync())) throw new Error('File sharing is not available on this device.');
       const result = await preview.refetch();
       if (result.error) throw result.error;
       if (!result.data) throw new Error('Could not prepare report data.');
@@ -1322,10 +1325,8 @@ export function ReportsScreen() {
       });
       const rows = reportDatasetRows(report, dataset);
       if (rows.length === 1) throw new Error('There are no records in the selected dataset and date range.');
-      if (model) saveReportMetadata(model, 'csv');
-      const fileUri = `${FileSystem.documentDirectory}hydrosense-${dataset}-${Date.now()}.csv`;
-      await FileSystem.writeAsStringAsync(fileUri, toCsv(rows), { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(fileUri, { mimeType: 'text/csv', dialogTitle: 'Share HydroSense dataset' });
+      const exported = await exportCsv(toCsv(rows), `hydrosense-${dataset}-${Date.now()}.csv`, 'Share HydroSense dataset');
+      if (exported && model) saveReportMetadata(model, 'csv');
     } catch (error) {
       Alert.alert('Export failed', error instanceof Error ? error.message : 'Could not share file.');
     } finally {

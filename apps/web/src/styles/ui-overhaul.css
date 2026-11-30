@@ -109,13 +109,13 @@
 @media (max-width: 700px) { .glass-shell .sidebar-resizer { display: none; } }
 
 /* ---------- Notifications overlay ---------- */
-.glass-shell .web-alert-banner { display: flex; align-items: flex-start; gap: 12px; margin: 12px 16px 0; padding: 12px 16px; border: 1px solid #d97706; border-radius: 12px; background: #fff7e6; color: #473005; }
-.glass-shell .web-alert-banner > svg { flex: none; margin-top: 2px; color: #b45309; }
+.glass-shell .web-alert-banner { display: flex; align-items: flex-start; gap: 12px; margin: 12px 16px 0; padding: 12px 16px; border: 1px solid var(--role-border); border-left: 4px solid #fcd34d; border-radius: 12px; background: var(--role-panel); color: var(--c-50); }
+.glass-shell .web-alert-banner > svg { flex: none; margin-top: 2px; color: #fcd34d; }
 .glass-shell .web-alert-banner > div { flex: 1; min-width: 0; }
 .glass-shell .web-alert-banner strong { text-transform: capitalize; }
 .glass-shell .web-alert-banner p { margin: 4px 0; overflow-wrap: anywhere; }
-.glass-shell .web-alert-banner a { color: #784100; font-weight: 700; }
-.glass-shell .web-alert-banner .icon-button { color: #473005; }
+.glass-shell .web-alert-banner a { color: var(--c-50); font-weight: 700; text-decoration: underline; }
+.glass-shell .web-alert-banner .icon-button { color: var(--c-50); }
 .glass-shell .notification-menu { position: relative; }
 .glass-shell .notification-popover {
   position: absolute; top: calc(100% + 10px); right: 0; z-index: 60; width: min(360px, calc(100vw - 32px)); display: grid; gap: 8px; padding: 12px;

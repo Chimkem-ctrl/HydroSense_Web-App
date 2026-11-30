@@ -269,6 +269,9 @@ Deno.serve(async (request) => {
       }
       const numericValue = (value: unknown) =>
         typeof value === "number" || (typeof value === "string" && value.trim() !== "") ? Number(value) : NaN;
+      if (reading.salinity != null || reading.ammonia != null) {
+        return json({ error: "Salinity and ammonia measurements are no longer accepted." }, 400);
+      }
       const temperature = numericValue(reading.temperature);
       const doMgL = numericValue(reading.doMgL);
       const ph = numericValue(reading.ph);
@@ -362,7 +365,6 @@ Deno.serve(async (request) => {
         do_mg_l: doMgL,
         ph,
         ec_u_s_cm: optionalNumber(reading.ec),
-        salinity_ppm: optionalNumber(reading.salinity),
         tds_ppm: optionalNumber(reading.tds),
         do_saturation_pct: optionalNumber(reading.doSaturation),
         do_probe_temperature: optionalNumber(reading.doProbeTemperature),
@@ -1023,6 +1025,9 @@ Deno.serve(async (request) => {
       }
 
       const body = await readJson(request);
+      if (body.type === "refractometer_salinity" || body.type === "ammonia_test_kit") {
+        return json({ error: "Salinity and ammonia measurements are no longer accepted." }, 400);
+      }
       if (!isText(body.tankId, 200) || !isText(body.type, 100) || !isOptionalNumber(body.value) ||
           !isOptionalText(body.unit, 50) || !isOptionalText(body.note, 500)) {
         return json({ error: "Provide a valid tank, entry type, value, unit and note." }, 400);
@@ -1062,6 +1067,10 @@ Deno.serve(async (request) => {
 
       const body = await readJson(request);
       const manualReadings = body.manualReadings;
+      if (manualReadings && typeof manualReadings === "object" &&
+          (manualReadings.salinity != null || manualReadings.ammonia != null)) {
+        return json({ error: "Salinity and ammonia measurements are no longer accepted." }, 400);
+      }
       if (!isText(body.tankId, 200) || !isText(body.kind, 100) || !isText(body.type, 100) ||
           !isOptionalText(body.notes, 500) || !isOptionalText(body.waterSource, 200) || !isOptionalText(body.impact, 500) ||
           !isOptionalNumber(body.waterChangePercent) ||

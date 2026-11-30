@@ -1,7 +1,7 @@
 import { ChevronDown, FileDown, Printer } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { activityHatcheryName, activityInHatchery, buildReport, can, formatManilaDateTime, generateReportId, formatMeasuredParameterLabel, getManilaDateString, isValidManilaDateRange, loadAllReadings, tankInHatchery, toCsv } from '@hydrosense/shared';
+import { activityInHatchery, buildReport, can, formatManilaDateTime, generateReportId, getManilaDateString, isValidManilaDateRange, loadAllReadings, reportDatasetRows, tankInHatchery, toCsv } from '@hydrosense/shared';
 import type { ReportData, ReportModel, ReportSection } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { tierConfig } from '../app/config';
@@ -11,8 +11,6 @@ import { useSelectedTank } from '../app/tank/TankContext';
 import { PageHeading } from '../components/common/PageHeading';
 import { Select } from '../components/common/Select';
 import { EmptyState, ErrorState, LoadingState, StaleQueryState } from '../components/common/States';
-import { activityLogCsv } from './activityLogs';
-import { tankLabel } from '../app/tank/tankLabel';
 
 type ExportType = 'readings' | 'alerts' | 'activity' | 'calibration' | 'validation';
 type FilterPopoverPosition = { top: number; left: number; width: number; maxHeight: number };
@@ -254,21 +252,8 @@ export default function ReportsPage() {
   }, [dataQuery.data, dataQuery.isPlaceholderData, from, hatchery, reportId, role, sections, selectedTankIds, tankId, to, userName, validRange]);
   const rows = useMemo((): unknown[][] => {
     if (!model) return [];
-    const site = (id: string) => model.tanks.find((tank) => tank.id === id)?.site ?? '';
-    const tank = (id: string) => tankLabel(model.tanks.find((item) => item.id === id)?.name);
-    if (type === 'readings') return model.rawReadings.map((row) => [site(row.tankId), row.timestamp, tank(row.tankId), row.temperature, row.doMgL, row.ph]);
-    if (type === 'alerts') return model.alerts.map((row) => [site(row.tankId), row.createdAt, tank(row.tankId), formatMeasuredParameterLabel(row.parameter), row.value, row.threshold, row.severity, row.status, row.acknowledgedBy ?? '', row.note ?? '']);
-    if (type === 'activity') return model.activityLogs.map((row) => [activityHatcheryName(row, model.tanks), row.occurredAt, row.kind, row.type, row.tankId, row.notes, row.operator]);
-    if (type === 'calibration') return model.calibrationLogs.map((row) => [site(row.tankId), row.date, tank(row.tankId), formatMeasuredParameterLabel(row.parameter), row.standard, row.before, row.after, row.user, row.nextDue]);
-    return model.validationRows.map((row) => [row.tankId ? site(row.tankId) : '', formatMeasuredParameterLabel(row.parameter), row.hydrosenseMean, row.reference, row.error, row.pctError, row.tolerance, row.pass ? 'pass' : 'fail']);
+    return reportDatasetRows(model, type).slice(1);
   }, [model, type]);
-  const headers: Record<ExportType, string[]> = {
-    readings: ['Timestamp (ISO)', 'Tank', 'Temperature °C', 'DO mg/L', 'pH'],
-    alerts: ['Created (ISO)', 'Tank', 'Parameter', 'Value', 'Threshold', 'Severity', 'Status', 'Acknowledged by', 'Response note'],
-    activity: ['Occurred (ISO)', 'Kind', 'Type', 'Tank / scope', 'Details', 'Operator'],
-    calibration: ['Date (ISO)', 'Tank', 'Parameter', 'Standard', 'Before', 'After', 'User', 'Next due (ISO)'],
-    validation: ['Parameter', 'HydroSense mean', 'Reference', 'Error', '% error', 'Tolerance', 'Result'],
-  };
   const rawReadingsPreview = model?.rawReadings.slice(0, 10) ?? [];
 
   function toggleFilters() {
@@ -282,9 +267,8 @@ export default function ReportsPage() {
 
   function downloadCsv() {
     if (model) saveReportMetadata(model, 'csv');
-    const csv = type === 'activity' && model
-      ? activityLogCsv(model.activityLogs, model.tanks)
-      : toCsv([['Hatchery', ...headers[type]], ...rows]);
+    if (!model) return;
+    const csv = toCsv(reportDatasetRows(model, type));
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;

@@ -32,7 +32,7 @@ describe('mobile report files', () => {
     });
     const readings = reportDatasetRows(report, 'readings');
     expect(readings).toHaveLength(2);
-    expect(readings[1]).toEqual(['2026-01-02T03:00:00Z', 'Tank A', 28, 5, 7]);
+    expect(readings[1]).toEqual(['Hatchery', '2026-01-02T03:00:00Z', 'Tank A', 28, 5, 7]);
     const alerts = reportDatasetRows(report, 'alerts');
     expect(alerts).toHaveLength(2);
     expect(toCsv(alerts)).toContain("\"'=unsafe\"");
@@ -40,8 +40,24 @@ describe('mobile report files', () => {
       ...data,
       alerts: [{ ...data.alerts[0], parameter: 'do' }],
     });
-    expect(reportDatasetRows(acronymReport, 'alerts')[1][2]).toBe('DO');
+    expect(reportDatasetRows(acronymReport, 'alerts')[1][3]).toBe('DO');
     expect(reportDatasetRows(report, 'activity')).toHaveLength(1);
+  });
+
+  it('exports the shared activity format without historical salinity or ammonia values', () => {
+    const report = buildReport(spec, {
+      ...data,
+      activityLogs: [{
+        id: 'log', tankId: 'a', kind: 'OPERATION', type: 'Manual water quality check',
+        occurredAt: '2026-01-02T03:00:00Z', operator: 'Operator', notes: 'Checked',
+        manualReadings: { dissolvedOxygen: 5, salinity: 30, ammonia: 0.1 },
+      }],
+    });
+    const rows = reportDatasetRows(report, 'activity');
+    expect(rows[0].slice(0, 4)).toEqual(['Hatchery', 'Timestamp (PHT)', 'Tank/scope', 'Kind']);
+    expect(rows[1].slice(0, 4)).toEqual(['Hatchery', 'Jan 2, 2026, 11:00 AM', 'Tank A', 'OPERATION']);
+    expect(toCsv(rows)).toContain('"DO: 5 mg/L"');
+    expect(toCsv(rows)).not.toMatch(/salinity|ammonia/i);
   });
   it('only includes selected sections and their actual data', () => {
     const report = buildReport({ ...spec, sections: ['statistics'] }, data);

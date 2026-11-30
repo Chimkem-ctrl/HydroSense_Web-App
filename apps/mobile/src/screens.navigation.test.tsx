@@ -41,7 +41,7 @@ vi.mock('react', async (importOriginal) => ({
   },
 }));
 vi.mock('react-native', () => ({
-  Alert: {}, KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
+  Alert: { alert: (_title: string, _message: string, buttons: Array<{ text: string; onPress?: () => void }>) => buttons.find((button) => button.text === 'Share')?.onPress?.() }, KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
   TextInput: 'TextInput', View: 'View', StyleSheet: { create: (styles: object) => styles },
   Platform: { OS: 'android' },
   useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -252,6 +252,9 @@ describe('monitoring and report views', () => {
     (nodes.find((node) => node.type === 'Pressable' && node.props.accessibilityLabel === 'Share CSV')!.props.onPress as () => void)();
     await vi.waitFor(() => expect(state.shareAsync).toHaveBeenCalledOnce());
     const csv = new TextDecoder().decode(toByteArray(state.writeAsStringAsync.mock.calls[0][1] as string));
+    expect(csv).toContain('"Hatchery","Timestamp (PHT)","Tank/scope","Kind"');
+    expect(state.writeAsStringAsync.mock.calls[0][0]).toMatch(/hydrosense-activity-logs-\d+\.csv$/);
+    expect(state.shareAsync.mock.calls[0][0]).toBe(state.writeAsStringAsync.mock.calls[0][0]);
     expect(csv).toContain('Beta operation');
     expect(csv).toContain('Sagay event');
     expect(csv).not.toContain('Alpha operation');
@@ -434,13 +437,20 @@ describe('trends and history readings', () => {
 
   it('shares the selected readings as CSV and warns instead of exporting incomplete data', async () => {
     const filters = elements(TrendsScreen()).find((item) => item.type === 'TrendFilters')!;
-    const action = filters.props.action as ReactElement<{ onPress: () => Promise<void>; disabled: boolean; accessibilityLabel: string }>;
+    const action = filters.props.action as ReactElement<{ onPress: () => void; disabled: boolean; accessibilityLabel: string }>;
     expect(action.props.accessibilityLabel).toBe('Export CSV');
     expect(action.props.disabled).toBe(false);
-    await action.props.onPress();
+    action.props.onPress();
+    state.index = 0;
+    const choices = elements(TrendsScreen());
+    expect(choices.find((item) => item.type === 'GlassDialog' && item.props.visible === true)).toBeDefined();
+    (choices.find((item) => item.type === 'Button' && item.props.label === 'DO (mg/L)')!.props.onPress as () => void)();
     await vi.waitFor(() => expect(state.shareAsync).toHaveBeenCalledOnce());
     const encoded = state.writeAsStringAsync.mock.calls[0][1] as string;
-    expect(Array.from(toByteArray(encoded), (byte) => String.fromCharCode(byte)).join('')).toContain('"Time PHT","Temperature","DO","pH"');
+    const csv = new TextDecoder().decode(toByteArray(encoded));
+    expect(csv).toContain('"Hatchery","Timestamp (PHT)","Tank","DO (mg/L)","Quality note"');
+    expect(csv).toContain('"site"');
+    expect(state.writeAsStringAsync.mock.calls[0][0]).toMatch(/hydrosense-do-trends-\d+\.csv$/);
     state.index = 0;
     state.queryData['mobile-trends'] = { rows: [reading], truncated: true };
     const screen = elements(TrendsScreen());

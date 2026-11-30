@@ -512,6 +512,7 @@ The API includes these routes:
 - `GET`, `POST /v1/manual-entries`
 - `GET`, `POST /v1/activity-logs`
 - `GET /v1/tanks/{tank_id}/advisories`
+- New salinity and ammonia measurements are rejected by the reading-ingest, manual-entry and activity-log endpoints. Existing measurements and advisory settings are retained. Older clients attempting to submit those measurements receive an error and should be updated.
 - `GET /v1/validation`
 - `PUT /v1/admin/users/{user_id}/role`
 - `GET /v1/admin/pending-requests`

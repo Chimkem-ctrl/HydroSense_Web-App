@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { CircleHelp, Download, FileDown, FileImage, FileSpreadsheet, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { Bar, BarChart, Brush, CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { can, DEFAULT_THRESHOLDS, formatManilaDateTime, getManilaDateString, isValidMeasurement, toCsv } from '@hydrosense/shared';
+import { can, DEFAULT_THRESHOLDS, formatManilaDateTime, getManilaDateString, isValidMeasurement, toCsv, trendCsvRows } from '@hydrosense/shared';
 import type { MeasuredParameter, Reading, Tank } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { tierConfig } from '../app/config';
@@ -334,14 +334,7 @@ export default function TrendsPage() {
     try {
       const config = parameters.find((item) => item.key === parameter);
       if (!config) throw new Error(`Unknown chart parameter: ${parameter}`);
-      const csvRows = [
-        ['Hatchery', 'Timestamp (PHT)', 'Tank', `${config.title} (${config.unit})`, 'Quality note'],
-        ...rows.map((row) => {
-          const value = metricValue(row, parameter);
-          const quality = isValidMeasurement(parameter, value) ? '' : 'Unavailable or invalid sensor value; excluded from statistics and chart line';
-          return [selectedTank?.site ?? '', formatManilaDateTime(new Date(row.timestamp)), selectedTank?.name ?? tankId ?? '', value, quality];
-        }),
-      ];
+      const csvRows = trendCsvRows(rows, config, selectedTank, tankId);
       downloadBlob(`hydrosense-${parameter}-trends-${range}.csv`, new Blob([toCsv(csvRows)], { type: 'text/csv;charset=utf-8' }));
       setExportMessage(`${config.title} CSV downloaded.`);
     } catch (error) {
