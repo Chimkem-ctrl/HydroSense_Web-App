@@ -124,7 +124,7 @@ computer to its usual network.
 The device ID must exactly match the tank's `device_id` in HydroSense. Example values are `HS-001`, `HS-002`, and `HS-003`.
 
 After provisioning, Serial Monitor prints water temperature, pH and sensor
-voltage, dissolved oxygen, DO saturation, and DO probe temperature. A
+estimated voltage and ADC average, dissolved oxygen, DO saturation, and DO probe temperature. A
 disconnected DS18B20 is also reported. Analog pH output alone does not confirm
 that its probe is connected or calibrated.
 

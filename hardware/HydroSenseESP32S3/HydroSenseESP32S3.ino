@@ -520,8 +520,13 @@ void readPH() {
     rawSum += analogRead(PH_SENSOR_PIN);
     delay(2);
   }
-  float voltage = ((float)rawSum / NUM_PH_SAMPLES / 4095.0) * 3.3;
+  float rawAverage = (float)rawSum / NUM_PH_SAMPLES;
+  float voltage = (rawAverage / 4095.0) * 3.3;
   currentPH = (CAL_SLOPE * voltage) + CAL_INTERCEPT;
+  Serial.printf("pH: %.2f | ADC: %.1f | Estimated voltage: %.3f V\n", currentPH, rawAverage, voltage);
+  if (!isfinite(currentPH) || currentPH < 0.0 || currentPH > 14.0) {
+    Serial.println("pH reading is outside 0-14; check the probe, wiring and calibration.");
+  }
 }
 
 bool writeModbusReg16(uint16_t address, uint16_t value) {
