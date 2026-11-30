@@ -2,10 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Text } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import type { Role } from '@hydrosense/shared';
-import { RotateCcw } from 'lucide-react-native';
 import { useTheme } from '../theme';
 import { Button } from './ui';
-import { PushSettingsRequiredError, registerAndroidPush } from '../services/pushNotifications';
+import { getPushErrorMessage, PushSettingsRequiredError, registerAndroidPush } from '../services/pushNotifications';
 
 export function AlertPreferenceControls() {
   const { colors } = useTheme();
@@ -32,7 +31,10 @@ export function AlertPreferenceControls() {
       await registerAndroidPush(() => active.current);
       if (active.current) setMessage('Push notifications are enabled for this device.');
     } catch (error) {
-      if (active.current) setMessage(error instanceof Error ? error.message : 'Could not enable push notifications.');
+      if (active.current) {
+        console.error('Could not enable push notifications after returning from settings.', error);
+        setMessage(getPushErrorMessage(error));
+      }
     } finally {
       if (active.current) setPending(false);
     }
@@ -53,10 +55,12 @@ export function AlertPreferenceControls() {
           await Linking.openSettings();
         } catch (settingsError) {
           awaitingSettings.current = false;
-          if (active.current) setMessage(settingsError instanceof Error ? `Could not open phone settings: ${settingsError.message}` : 'Could not open phone settings.');
+          console.error('Could not open phone settings.', settingsError);
+          if (active.current) setMessage('Could not open phone settings. Please open them manually.');
         }
       } else {
-        setMessage(error instanceof Error ? error.message : 'Could not enable push notifications.');
+        console.error('Could not enable push notifications.', error);
+        setMessage(getPushErrorMessage(error));
       }
     } finally {
       if (active.current) setPending(false);
@@ -71,11 +75,5 @@ export function AlertPreferenceControls() {
 }
 
 export function DeviceMaintenanceControls({ role }: { role: Role }) {
-  const { colors } = useTheme();
-  return <>
-    {role === 'operator' ? <>
-      <Button label="Request calibration" secondary disabled onPress={() => {}} />
-      <Button label="Request reboot" secondary disabled icon={<RotateCcw size={18} color={colors.ink} />} onPress={() => {}} />
-    </> : <Button label="Reboot device" secondary disabled icon={<RotateCcw size={18} color={colors.ink} />} onPress={() => {}} />}
-  </>;
+  return role === 'operator' ? <Button label="Request calibration" secondary disabled onPress={() => {}} /> : null;
 }

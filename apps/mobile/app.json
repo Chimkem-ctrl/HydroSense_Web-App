@@ -2,6 +2,7 @@
   "expo": {
     "name": "HydroSense",
     "slug": "hydrosense-mobile",
+    "icon": "./assets/app-icon.png",
     "scheme": "hydrosense",
     "version": "1.0.0",
     "orientation": "portrait",

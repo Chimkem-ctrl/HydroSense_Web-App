@@ -58,6 +58,7 @@ backend/
 |---|---|
 | `profiles` | Approved account, requested role, approval status, and profile fields |
 | `tanks` | Tank registration and associated monitoring hardware |
+| `hardware_inventory` | Administrator-registered device IDs and display names |
 | `readings` | Temperature, dissolved oxygen, and pH measurements |
 | `device_statuses` | Device connectivity, battery, power, and synchronization state |
 | `thresholds` | Tank water-quality limits |
@@ -82,6 +83,7 @@ Important relationships:
 - Deleting a tank cascades to readings, alerts, and calibration records associated with it.
 - Every Supabase Auth user is linked to a profile with the same UUID.
 - Hatchery-wide activity records carry a hatchery ID. Migration `20261120120000_activity_hatchery.sql` assigns existing unlabelled hatchery-wide records to Sagay; tank-scoped records use the tank's site. Apply this migration before deploying the updated API function.
+- Apply `20261130100000_hardware_inventory.sql` before deploying the API and updated clients. It seeds existing tank and device IDs; an admin can register additional IDs and names from the tank registration form, where managers and admins can select unassigned hardware.
 
 ## Authentication and authorization
 

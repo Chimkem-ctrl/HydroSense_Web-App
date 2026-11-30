@@ -39,7 +39,15 @@ export interface SaveReportInput {
   rangeTo: string | null;
 }
 
+export interface HardwareDevice {
+  deviceId: string;
+  name: string;
+  available: boolean;
+}
+
 export interface HydroSenseApi {
+  listHardwareDevices(): Promise<HardwareDevice[]>;
+  registerHardware(device: Pick<HardwareDevice, 'deviceId' | 'name'>): Promise<HardwareDevice>;
   listTanks(): Promise<Tank[]>;
   createTank(tank: Omit<Tank, 'id'>, changedBy: string): Promise<Tank>;
   deleteTank(tankId: string, changedBy: string): Promise<void>;

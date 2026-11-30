@@ -10,7 +10,7 @@ describe('HTTP API authorization errors', () => {
       status, statusText: status === 401 ? 'Unauthorized' : 'Forbidden',
     })));
     const api = new HttpApiClient('https://example.test');
-    await expect(api.listValidationRows()).rejects.toThrow(`HydroSense API ${status}`);
+    await expect(api.listValidationRows()).rejects.toThrow(status === 401 ? 'session has expired' : 'permission');
   });
 
   it('notifies the caller only when an authenticated request receives 401', async () => {
@@ -20,8 +20,8 @@ describe('HTTP API authorization errors', () => {
     vi.stubGlobal('fetch', fetchMock);
     const onUnauthorized = vi.fn();
     const api = new HttpApiClient('https://example.test', () => 'current-token', undefined, onUnauthorized);
-    await expect(api.listTanks()).rejects.toThrow('401');
-    await expect(api.listTanks()).rejects.toThrow('403');
+    await expect(api.listTanks()).rejects.toThrow('session has expired');
+    await expect(api.listTanks()).rejects.toThrow('permission');
     expect(onUnauthorized).toHaveBeenCalledOnce();
     expect(onUnauthorized).toHaveBeenCalledWith('current-token');
   });
@@ -45,10 +45,15 @@ describe('HTTP API authorization errors', () => {
       body: JSON.stringify(report),
     }));
   });
-  it('identifies the failing endpoint without exposing query parameters', async () => {
+  it('does not expose API details to users', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"error":"Internal server error."}', { status: 500 })));
     const api = new HttpApiClient('https://example.test');
-    await expect(api.listAlerts('tank-1')).rejects.toThrow('HydroSense API 500 (/v1/alerts): {"error":"Internal server error."}');
+    await expect(api.listAlerts('tank-1')).rejects.toThrow('Unable to complete the request. Please try again.');
+  });
+
+  it('does not expose a JSON parser error for an invalid response', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('not json', { status: 200 })));
+    await expect(new HttpApiClient('https://example.test').listAlerts()).rejects.toThrow('Unable to load data. Please try again.');
   });
 });
 
@@ -94,6 +99,6 @@ describe('HTTP API list responses', () => {
   it('surfaces a non-list response instead of hiding a malformed payload', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 200 })));
     const api = new HttpApiClient('https://example.test');
-    await expect(api.listDeviceStatuses()).rejects.toThrow('invalid list for /v1/devices/status');
+    await expect(api.listDeviceStatuses()).rejects.toThrow('Unable to load data.');
   });
 });

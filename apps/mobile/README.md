@@ -19,6 +19,11 @@ The workspace scripts configure Node's module search path so the hoisted Expo
 Metro tools can resolve the mobile workspace's Expo installation. Use
 `npm run export --workspace @hydrosense/mobile -- --platform android` to export
 an Android bundle with the same configuration.
+The launcher icon is configured in `app.json` and uses `assets/app-icon.png`.
+After changing it, regenerate the native Android resources before building.
+The default local Android release build uses the debug signing key; it is for
+testing only, not Play Store distribution, and cannot update an app signed
+with a different key.
 For a browser preview, open `http://localhost:8081` after starting Expo.
 To start the browser preview with a fresh Metro cache, run
 `npm run dev:mobile -- --web --clear` from the repository root. Stop any
@@ -85,11 +90,14 @@ Change password in My profile verifies the current password and updates it
 through Supabase Auth. It requires the Supabase project URL and publishable key;
 custom API deployments without Supabase Auth cannot use this action.
 
-The access token is stored in Expo SecureStore; user metadata and the offline
+Access and refresh tokens are stored together in Expo SecureStore; user metadata and the offline
 query cache are stored in AsyncStorage and cleared on sign-out or account
-changes. Cached data may be stale and is not encrypted. The backend returns a
-refresh token, but this mobile app does not yet refresh sessions; when an access
-token expires, sign out and sign in again. Account role changes are reflected
+changes. Closing the app or removing it from recent apps does not sign out a
+restored session. Clearing Android app storage or uninstalling the app removes
+the saved session. Cached data may be stale and is not encrypted. Sessions from
+older app versions without a saved refresh token require signing in again once
+the access token expires. Renewals require connectivity; if the refresh token is
+revoked or expires, sign in again. Account role changes are reflected
 at the next sign-in; API authorization must remain enforced server-side.
 SecureStore is not available on web, so browser preview sessions and tokens are
 kept in memory only and require sign-in again after a page reload. Native
@@ -106,12 +114,16 @@ function does not itself provide that stream.
 
 Push replaces SIM900 SMS for new water-quality alerts. Each active, approved
 account's registered Android devices receive alerts, regardless of tank.
-Sign in and allow notifications; the app reports registration errors and offers
-a retry. In My Profile, select Enable push notifications to request permission
+Sign in and allow notifications; the app shows a dismissible notice if registration
+fails and retries temporary Google push service failures, on reconnection, or when
+returning to the app. In My Profile, select Enable push notifications to request permission
 again or open Android settings when notifications or the Water-quality alerts
 channel are disabled. Return to the app after enabling them to register the device.
 Expo Go and the browser preview do not support this Android remote-push
 setup. A development or production build is required.
+If registration remains unavailable, check the device's internet connection and
+Google Play services, then retry. Push delivery is not guaranteed until registration
+and the server-side setup below succeed.
 
 Before deploying, configure an Expo/EAS project and its project ID in
 `expo.extra.eas.projectId`, register `com.hydrosense.mobile` in Firebase,

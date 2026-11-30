@@ -3,7 +3,7 @@ import type { ComponentRef } from 'react';
 import { BackHandler, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getManilaDateString } from '@hydrosense/shared';
+import { chatContactsForDisplay, getManilaDateString } from '@hydrosense/shared';
 import { ArrowLeft, Search, Send } from 'lucide-react-native';
 import { mobileChat } from './services/chat';
 import type { ChatContact } from './services/chat';
@@ -106,7 +106,7 @@ export function ChatScreen() {
   const length = Array.from(body).length;
   const disabled = !thread?.chatEnabled || !body.trim() || length > 600 || send.isPending;
   const filteredContacts = search.trim()
-    ? (contacts.data ?? []).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
+    ? chatContactsForDisplay(contacts.data ?? [], user?.role ?? null).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
     : [];
   const visibleThreads = (threads.data ?? []).filter((item) => user?.role !== 'admin' || item.lastMessage !== null);
   const team = thread?.kind === 'team' && user?.role !== 'admin';
@@ -177,7 +177,7 @@ export function ChatScreen() {
                     {day !== previousDay && <Text style={styles.day}>{dateFormat.format(date)}</Text>}
                     <View style={[styles.message, own && styles.ownMessage]}>
                       <View style={[styles.bubble, own && styles.ownBubble]}>
-                        {!own && <Text style={styles.sender}>{message.senderName}</Text>}
+                        {!own && <Text style={styles.sender}>{team ? 'HydroSense Team' : message.senderName}</Text>}
                         <Text style={[styles.body, own && styles.onAccent]}>{message.body}</Text>
                       </View>
                       <Text style={[styles.caption, own && styles.ownTime]}>{timeFormat.format(date)}</Text>

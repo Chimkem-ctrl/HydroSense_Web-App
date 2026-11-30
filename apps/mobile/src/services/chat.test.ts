@@ -38,6 +38,6 @@ describe('mobile chat', () => {
     const { mobileChat } = await import('./chat');
     setMobileAccessToken('token');
     await expect(mobileChat.messages('thread')).rejects.toThrow('invalid chat data');
-    await expect(mobileChat.send('thread', 'Hello')).rejects.toThrow('Chat sending is disabled.');
+    await expect(mobileChat.send('thread', 'Hello')).rejects.toThrow('You do not have permission to do this.');
   });
 });

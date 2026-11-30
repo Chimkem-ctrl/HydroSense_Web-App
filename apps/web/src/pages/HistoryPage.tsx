@@ -27,7 +27,7 @@ export default function HistoryPage() {
   const validRange = isValidManilaDateRange(from, to);
   useEffect(() => setPage(0), [tankId]);
   const query = useQuery({
-    queryKey: ['history', tankId, from, to, parameter],
+    queryKey: ['history', tankId, from, to],
     queryFn: () => loadAllReadings(api, {
       tankId,
       from: `${from}T00:00:00+08:00`,

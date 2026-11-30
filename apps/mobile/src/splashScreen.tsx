@@ -85,26 +85,16 @@ export default function SplashScreen({ disabled, onGetStarted }: { disabled: boo
   );
 }
 
-export function SplashGate({ ready, hasUser, children, onGetStarted }: PropsWithChildren<{ ready: boolean; hasUser: boolean; onGetStarted: () => Promise<void> }>) {
-  const { colors } = useTheme();
+export function SplashGate({ ready, hasUser, children }: PropsWithChildren<{ ready: boolean; hasUser: boolean }>) {
   const [requested, setRequested] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [sessionCleared, setSessionCleared] = useState(false);
   useEffect(() => {
-    if (ready && requested && !hasUser) setSessionCleared(true);
-  }, [ready, requested, hasUser]);
+    if (ready && hasUser) setRequested(true);
+  }, [ready, hasUser]);
   async function handleGetStarted() {
-    if (!ready || starting) return;
-    setStarting(true);
-    try {
-      await onGetStarted();
-    } finally {
-      setRequested(true);
-      setStarting(false);
-    }
+    if (ready) setRequested(true);
   }
-  if (ready && requested) return sessionCleared ? children : <View style={{ flex: 1, backgroundColor: colors.canvas }} />;
-  return <SplashScreen disabled={!ready || starting} onGetStarted={handleGetStarted} />;
+  if (ready && (requested || hasUser)) return children;
+  return <SplashScreen disabled={!ready} onGetStarted={handleGetStarted} />;
 }
 
 const createStyles = (width: number) => StyleSheet.create({

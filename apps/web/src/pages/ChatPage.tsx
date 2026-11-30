@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getManilaDateString } from '@hydrosense/shared';
+import { chatContactsForDisplay, getManilaDateString } from '@hydrosense/shared';
 import { ArrowLeft, Send } from 'lucide-react';
 import { useAuth } from '../app/auth/RoleContext';
 import { DATA_MODE } from '../app/config';
@@ -97,7 +97,7 @@ export default function ChatPage() {
 
   const length = Array.from(body).length;
   const filteredContacts = search.trim()
-    ? (contacts.data ?? []).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
+    ? chatContactsForDisplay(contacts.data ?? [], user?.role ?? null).filter((contact) => contact.name.toLowerCase().includes(search.trim().toLowerCase()))
     : [];
   const visibleThreads = (threads.data ?? []).filter((item) => user?.role !== 'admin' || item.lastMessage !== null);
   return <div className="stack">
@@ -142,7 +142,7 @@ export default function ChatPage() {
                   return <Fragment key={message.id}>
                     {day !== previousDay && <div className="chat-day"><time dateTime={day}>{day === 'Invalid date' ? day : dateFormat.format(date)}</time></div>}
                     <article className={`chat-message${own ? ' is-own' : ''}`}>
-                      <div className="chat-bubble">{!own && <strong>{message.senderName}</strong>}<p>{message.body}</p></div>
+                      <div className="chat-bubble">{!own && <strong>{thread.kind === 'team' && user?.role !== 'admin' ? 'HydroSense Team' : message.senderName}</strong>}<p>{message.body}</p></div>
                       <time dateTime={message.createdAt}>{messageTime(message.createdAt)}</time>
                     </article>
                   </Fragment>;

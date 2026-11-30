@@ -923,12 +923,11 @@ describe('themed dashboard routes', () => {
     expect(screen.queryByRole('button', { name: 'Sign out other devices' })).not.toBeInTheDocument();
     if (role === 'operator') {
       expect(screen.getByRole('button', { name: 'Request calibration' })).toBeDisabled();
-      expect(screen.getByRole('button', { name: 'Request reboot' })).toBeDisabled();
-      expect(screen.queryByRole('button', { name: 'Reboot device' })).not.toBeInTheDocument();
     } else {
-      expect(screen.getByRole('button', { name: 'Reboot device' })).toBeDisabled();
       expect(screen.queryByRole('button', { name: 'Request calibration' })).not.toBeInTheDocument();
     }
+    expect(screen.queryByRole('button', { name: 'Request reboot' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reboot device' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request a change' })).not.toBeInTheDocument();
     expect(screen.queryByText('Choose how HydroSense appears on this device.')).not.toBeInTheDocument();
     const appearance = screen.getByRole('region', { name: 'Appearance' });

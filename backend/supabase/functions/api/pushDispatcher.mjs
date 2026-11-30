@@ -42,18 +42,36 @@ async function postJson(fetcher, url, body) {
 }
 
 async function sendJobs(admin, jobs, fetcher) {
+  if (!jobs.length) return;
+  const { data, error } = await admin.from('alerts')
+    .select('id,parameter,value,severity,tanks(name)')
+    .in('id', [...new Set(jobs.map((job) => job.alert_id))]);
+  if (error) {
+    console.error('Could not load alerts for push notifications:', error);
+    await retrySending(admin, jobs, 'Could not load alert details', true);
+    return;
+  }
+  const alerts = new Map((data ?? []).map((alert) => [alert.id, alert]));
   for (let i = 0; i < jobs.length; i += 5) {
-    await Promise.all(jobs.slice(i, i + 5).map((job) => sendJob(admin, job, fetcher)));
+    await Promise.all(jobs.slice(i, i + 5).map((job) => {
+      const alert = alerts.get(job.alert_id);
+      if (!alert) return retrySending(admin, [job], 'Alert details unavailable', true);
+      return sendJob(admin, job, alert, fetcher);
+    }));
   }
 }
 
-async function sendJob(admin, job, fetcher) {
+async function sendJob(admin, job, alert, fetcher) {
+  const parameter = { temperature: 'Temperature', do: 'Dissolved oxygen', ph: 'pH' }[alert.parameter] ?? alert.parameter;
+  const unit = { temperature: ' °C', do: ' mg/L', ph: '' }[alert.parameter] ?? '';
+  const value = Number.isFinite(alert.value) ? `: ${Number(alert.value.toFixed(2))}${unit}` : '';
+  const tank = alert.tanks?.name ? `${alert.tanks.name} · ` : '';
   let response;
   try {
     response = await postJson(fetcher, PUSH_URL, [{
       to: job.token,
-      title: 'HydroSense alert',
-      body: 'A new water-quality alert needs your attention.',
+      title: alert.severity === 'critical' ? 'Critical water-quality alert' : 'Water-quality alert',
+      body: `${tank}${parameter}${value}`,
       sound: 'default',
       channelId: 'alerts',
       data: { alertId: job.alert_id },

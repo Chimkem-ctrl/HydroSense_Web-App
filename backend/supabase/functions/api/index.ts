@@ -514,6 +514,37 @@ Deno.serve(async (request) => {
       return json(data);
     }
 
+    if (action === "/v1/hardware-inventory" && request.method === "GET") {
+      const { data: devices, error } = await admin.from("hardware_inventory").select("device_id,name").order("name");
+      if (error) return serverError(error);
+      const { data: assigned, error: tanksError } = await admin.from("tanks").select("device_id,site");
+      if (tanksError) return serverError(tanksError);
+      const assignedById = new Map((assigned ?? []).map((tank) => [tank.device_id.toLowerCase(), tank]));
+      return json((devices ?? []).filter((device) => {
+        const tank = assignedById.get(device.device_id.toLowerCase());
+        return profile.role !== "manager" || !tank || siteVariants(profile.site).includes(tank.site);
+      }).map((device) => ({
+        deviceId: device.device_id, name: device.name,
+        available: !assignedById.has(device.device_id.toLowerCase()),
+      })));
+    }
+
+    if (action === "/v1/hardware-inventory" && request.method === "POST") {
+      if (profile.role !== "admin") return json({ error: "Forbidden." }, 403);
+      const device = await readJson(request);
+      if (!isText(device.deviceId, 100) || !isText(device.name, 100)) {
+        return json({ error: "Enter a valid hardware name and ID." }, 400);
+      }
+      const { data, error } = await admin.from("hardware_inventory").insert({
+        device_id: device.deviceId.trim(), name: device.name.trim(),
+      }).select().single();
+      if (error) {
+        console.error("Could not register hardware:", error);
+        return json({ error: "Hardware could not be registered. Check the ID and try again." }, 400);
+      }
+      return json({ deviceId: data.device_id, name: data.name, available: true }, 201);
+    }
+
     if (action === "/v1/tanks" && request.method === "GET") {
       let query = admin.from("tanks").select("*").order("name");
       if (profile.role === "manager") {
@@ -1050,15 +1081,23 @@ Deno.serve(async (request) => {
     if (image.byteLength === 0 || image.byteLength > 2 * 1024 * 1024) {
       return json({ error: "Choose an image no larger than 2 MB." }, 413);
     }
-    const avatarPath = `${profile.id}/avatar`;
+    const avatarPath = `${profile.id}/${crypto.randomUUID()}`;
     const { error: uploadError } = await admin.storage.from("profile-avatars").upload(avatarPath, image, {
       contentType,
       cacheControl: "3600",
-      upsert: true,
+      upsert: false,
     });
     if (uploadError) return json({ error: uploadError.message }, 500);
     const { error: profileError } = await admin.from("profiles").update({ avatar_path: avatarPath }).eq("id", profile.id);
-    if (profileError) return json({ error: profileError.message }, 500);
+    if (profileError) {
+      const { error: cleanupError } = await admin.storage.from("profile-avatars").remove([avatarPath]);
+      if (cleanupError) console.error("Could not remove an unused profile picture:", cleanupError);
+      return json({ error: profileError.message }, 500);
+    }
+    if (profile.avatar_path && profile.avatar_path !== avatarPath) {
+      const { error: cleanupError } = await admin.storage.from("profile-avatars").remove([profile.avatar_path]);
+      if (cleanupError) console.error("Could not remove the previous profile picture:", cleanupError);
+    }
     return json({ avatarUrl: await profileAvatarUrl(avatarPath) }, 201);
   }
 

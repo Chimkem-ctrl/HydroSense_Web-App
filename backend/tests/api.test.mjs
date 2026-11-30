@@ -16,7 +16,7 @@ function setup(role = 'admin', status = 'approved') {
     { id: 'member', first_name: 'John', last_name: 'Smith', email: 'john@example.test', role: 'operator', status: 'approved', site: 'site', active: true, last_active: 'today' },
     { id: 'other-admin', first_name: 'Other', last_name: 'Admin', email: 'other@example.test', role: 'admin', status: 'approved', active: true },
   ];
-  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], push_devices: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], alert_responses: [], device_statuses: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
+  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], hardware_inventory: [], push_devices: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], alert_responses: [], device_statuses: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
   const failures = {};
   const uploads = [];
   const inserts = [];
@@ -33,6 +33,7 @@ function setup(role = 'admin', status = 'approved') {
             uploads.push({ bucket, path, size: file.byteLength, options });
             return { error: null };
           },
+          remove: async () => ({ error: null }),
         };
       },
     },
@@ -447,6 +448,18 @@ test('profile endpoint returns the signed-in profile and hatchery details', asyn
   assert.equal((await setup('manager', 'pending').request('/v1/profile')).status, 403);
 });
 
+test('only admins register hardware and assigned hardware is not available', async () => {
+  const app = setup();
+  app.tables.hardware_inventory.push({ device_id: 'node', name: 'Existing sensor' });
+  const created = await app.request('/v1/hardware-inventory', 'POST', { deviceId: 'new-node', name: 'New sensor' });
+  assert.equal(created.status, 201);
+  const inventory = await (await app.request('/v1/hardware-inventory')).json();
+  assert.equal(inventory.find((device) => device.deviceId === 'node').available, false);
+  assert.equal(inventory.find((device) => device.deviceId === 'new-node').available, true);
+  assert.equal((await setup('manager').request('/v1/hardware-inventory', 'POST', { deviceId: 'x', name: 'Sensor' })).status, 403);
+  assert.equal((await app.request('/v1/hardware-inventory', 'POST', { deviceId: '', name: 'Sensor' })).status, 400);
+});
+
 test('push device registration validates tokens and scopes updates to the signed-in user', async () => {
   const app = setup('manager');
   const token = 'ExponentPushToken[test-device]';
@@ -468,9 +481,14 @@ test('profile avatar uploads are validated and exposed only through signed links
   assert.equal(uploaded.status, 201);
   assert.equal(app.uploads.length, 1);
   assert.equal(app.uploads[0].bucket, 'profile-avatars');
-  assert.equal(app.uploads[0].path, 'actor/avatar');
-  assert.equal(app.tables.profiles[0].avatar_path, 'actor/avatar');
-  assert.equal((await uploaded.json()).avatarUrl, 'https://storage.example/profile-avatars/actor/avatar');
+  const firstPath = app.uploads[0].path;
+  assert.match(firstPath, /^actor\/[0-9a-f-]+$/);
+  assert.equal(app.tables.profiles[0].avatar_path, firstPath);
+  assert.equal((await uploaded.json()).avatarUrl, `https://storage.example/profile-avatars/${firstPath}`);
+  const updated = await app.upload('/v1/profile/avatar', 'image/png', new Uint8Array([4, 5, 6]));
+  assert.equal(updated.status, 201);
+  assert.notEqual(app.uploads[1].path, firstPath);
+  assert.equal(app.tables.profiles[0].avatar_path, app.uploads[1].path);
 
   app.tables.profiles[2].avatar_path = 'member/avatar';
   const userList = await app.request('/v1/admin/users');

@@ -87,6 +87,7 @@ export interface ReportModel {
 export async function loadAllReadings(
   api: Pick<HydroSenseApi, 'listReadings'>,
   input: { tankId: string; from: string; to: string },
+  options?: { signal?: AbortSignal; onFirstPage?: (rows: Reading[]) => void },
 ): Promise<{ rows: Reading[]; truncated: boolean }> {
   const pageSize = 1000;
   const rowCap = 20_000;
@@ -95,7 +96,10 @@ export async function loadAllReadings(
   let truncated = false;
 
   while (rows.size < rowCap) {
+    if (options?.signal?.aborted) throw new Error('Reading request cancelled.');
     const page = await api.listReadings({ tankId: input.tankId, from: input.from, to: pageTo, limit: pageSize });
+    if (options?.signal?.aborted) throw new Error('Reading request cancelled.');
+    if (rows.size === 0 && page.length === pageSize) options?.onFirstPage?.(page);
     const beforePageSize = rows.size;
     for (const reading of page) {
       if (rows.size >= rowCap) break;

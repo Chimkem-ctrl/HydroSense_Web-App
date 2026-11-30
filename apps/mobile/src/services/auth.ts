@@ -64,9 +64,18 @@ export function validateSignUp(values: SignUpValues): string | null {
   return null;
 }
 
+async function fetchAuth(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    console.error('Authentication connection failed.', error);
+    throw new Error('Unable to connect. Check your connection and try again.');
+  }
+}
+
 async function postAuth(baseUrl: string, apiKey: string | undefined, path: string, body: object): Promise<unknown> {
   if (!apiKey?.trim()) throw new Error('Supabase publishable key is not configured.');
-  const response = await fetch(`${baseUrl.replace(/\/$/, '')}/v1/auth/${path}`, {
+  const response = await fetchAuth(`${baseUrl.replace(/\/$/, '')}/v1/auth/${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: apiKey },
     body: JSON.stringify(body),
@@ -75,18 +84,23 @@ async function postAuth(baseUrl: string, apiKey: string | undefined, path: strin
   try {
     result = await response.json();
   } catch {
-    throw new Error(`The server returned an invalid response (HTTP ${response.status}).`);
+    console.error(`Authentication returned an invalid response (HTTP ${response.status}).`);
+    throw new Error('Unable to complete the request. Please try again.');
   }
   if (typeof result !== 'object' || result === null) throw new Error('The server response is invalid.');
   if (!response.ok) {
     if ('status' in result && result.status === 'rejected') throw new Error('Request not approved.');
-    const message = 'error' in result && typeof result.error === 'string' ? result.error : 'Please try again.';
-    throw new Error(`Request failed (HTTP ${response.status}): ${message}`);
+    console.error(`Authentication request failed (HTTP ${response.status}).`);
+    if (path === 'signin' && response.status === 401) throw new Error('Email or password is incorrect.');
+    if (path === 'signin' && response.status === 403) throw new Error('This account is inactive. Contact an administrator.');
+    if (path === 'signup' && 'error' in result && result.error === 'Email already registered') throw new Error('Email already registered.');
+    if (response.status === 429) throw new Error('Please wait before trying again.');
+    throw new Error('Unable to complete the request. Please try again.');
   }
   return result;
 }
 
-export async function authenticate(baseUrl: string, apiKey: string | undefined, email: string, password: string): Promise<{ user: AuthenticatedUser; accessToken: string } | { status: 'pending' }> {
+export async function authenticate(baseUrl: string, apiKey: string | undefined, email: string, password: string): Promise<{ user: AuthenticatedUser; accessToken: string; refreshToken?: string } | { status: 'pending' }> {
   const result = await postAuth(baseUrl, apiKey, 'signin', { email: email.trim().toLowerCase(), password });
   if (typeof result !== 'object' || result === null) throw new Error('The sign-in response is invalid.');
   if ('status' in result && result.status === 'pending') return { status: 'pending' };
@@ -102,7 +116,9 @@ export async function authenticate(baseUrl: string, apiKey: string | undefined, 
   const firstName = 'firstName' in user && typeof user.firstName === 'string' ? user.firstName : '';
   const lastName = 'lastName' in user && typeof user.lastName === 'string' ? user.lastName : '';
   const name = `${firstName} ${lastName}`.trim() || email.trim();
-  return { user: { id: user.id, name, role: user.role }, accessToken: result.accessToken };
+  const refreshToken = 'refreshToken' in result && typeof result.refreshToken === 'string' && result.refreshToken.trim()
+    ? result.refreshToken : undefined;
+  return { user: { id: user.id, name, role: user.role }, accessToken: result.accessToken, ...(refreshToken ? { refreshToken } : {}) };
 }
 
 export async function requestAccount(baseUrl: string, apiKey: string | undefined, values: SignUpValues): Promise<{ status: 'pending' } | { status: 'verify-email'; email: string }> {
@@ -136,19 +152,15 @@ export async function resendVerification(baseUrl: string, apiKey: string | undef
   if (!apiKey?.trim()) throw new Error('Supabase publishable key is not configured.');
   const match = baseUrl.match(/^(https?:\/\/[^/]+)\/functions\/v1\/api\/?$/);
   if (!match) throw new Error('Email verification requires a Supabase Edge Function API URL.');
-  const response = await fetch(`${match[1]}/auth/v1/resend`, {
+  const response = await fetchAuth(`${match[1]}/auth/v1/resend`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: apiKey },
     body: JSON.stringify({ type: 'signup', email: email.trim().toLowerCase() }),
   });
   if (response.status === 429) throw new Error('Please wait before requesting another email.');
   if (!response.ok) {
-    let result: unknown;
-    try { result = await response.json(); } catch { throw new Error(`Unable to resend verification email (HTTP ${response.status}).`); }
-    const message = typeof result === 'object' && result !== null && 'msg' in result && typeof result.msg === 'string'
-      ? result.msg : typeof result === 'object' && result !== null && 'message' in result && typeof result.message === 'string'
-        ? result.message : 'Unable to resend verification email.';
-    throw new Error(message);
+    console.error(`Verification request failed (HTTP ${response.status}).`);
+    throw new Error('Unable to resend verification email. Please try again.');
   }
 }
 
@@ -158,17 +170,14 @@ export async function requestPasswordReset(baseUrl: string, apiKey: string | und
   if (!apiKey?.trim()) throw new Error('Supabase publishable key is not configured.');
   const match = baseUrl.match(/^(https?:\/\/[^/]+)\/functions\/v1\/api\/?$/);
   if (!match) throw new Error('Password reset requires a Supabase Edge Function API URL.');
-  const response = await fetch(`${match[1]}/auth/v1/recover`, {
+  const response = await fetchAuth(`${match[1]}/auth/v1/recover`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', apikey: apiKey, Authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({ email: email.trim().toLowerCase() }),
   });
   if (!response.ok) {
-    let result: unknown;
-    try { result = await response.json(); } catch { throw new Error(`Unable to send password reset (HTTP ${response.status}).`); }
-    const message = typeof result === 'object' && result !== null && 'error_description' in result && typeof result.error_description === 'string'
-      ? result.error_description : typeof result === 'object' && result !== null && 'error' in result && typeof result.error === 'string'
-        ? result.error : 'Unable to send password reset.';
-    throw new Error(message);
+    console.error(`Password reset request failed (HTTP ${response.status}).`);
+    if (response.status === 429) throw new Error('Please wait before trying again.');
+    throw new Error('Unable to send password reset. Please try again.');
   }
 }

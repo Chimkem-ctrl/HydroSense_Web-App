@@ -15,6 +15,17 @@ export class PushSettingsRequiredError extends Error {
   }
 }
 
+export class PushPermissionRequiredError extends Error {
+  constructor() {
+    super('Allow notifications in phone settings to receive alerts.');
+  }
+}
+
+export function getPushErrorMessage(error: unknown): string {
+  if (error instanceof PushSettingsRequiredError || error instanceof PushPermissionRequiredError) return error.message;
+  return 'Push notifications are unavailable. Check your connection and try again.';
+}
+
 export function onPushRegistered(listener: () => void): () => void {
   registrationListeners.add(listener);
   return () => { registrationListeners.delete(listener); };
@@ -32,13 +43,23 @@ export async function registerAndroidPush(isActive: () => boolean): Promise<void
   if (permission.status !== 'granted') permission = await Notifications.requestPermissionsAsync();
   if (permission.status !== 'granted') {
     if (permission.canAskAgain === false) throw new PushSettingsRequiredError();
-    throw new Error('Allow notifications in phone settings to receive alerts.');
+    throw new PushPermissionRequiredError();
   }
   const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
   if (typeof projectId !== 'string' || !projectId.trim()) {
     throw new Error('Push notifications require a configured Expo project ID and development build.');
   }
-  const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+  let token: string;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+      break;
+    } catch (error) {
+      if (!(error instanceof Error) || !error.message.includes('SERVICE_NOT_AVAILABLE') || attempt >= 2) throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, 2000 * (attempt + 1)));
+      if (!isActive() || currentGeneration !== generation) return;
+    }
+  }
   const previousToken = await SecureStore.getItemAsync(TOKEN_KEY);
   if (registration) await registration;
   if (!isActive() || currentGeneration !== generation) return;

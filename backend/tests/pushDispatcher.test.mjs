@@ -11,6 +11,15 @@ function database(sending, receipts = []) {
     },
     from(table) {
       return {
+        select() {
+          return {
+            in(_column, ids) {
+              return Promise.resolve({ data: ids.map((id) => ({
+                id, parameter: 'ph', value: 3.573238, severity: 'critical', tanks: { name: 'Tank 01' },
+              })), error: null });
+            },
+          };
+        },
         update(values) {
           const filters = {};
           const query = {
@@ -26,6 +35,18 @@ function database(sending, receipts = []) {
     },
   };
 }
+
+test('push content identifies the tank, parameter, value and severity', async () => {
+  const db = database([job('alert')]);
+  let message;
+  await dispatchPushAlerts(db, async (_url, options) => {
+    [message] = JSON.parse(options.body);
+    return response(200, [{ status: 'ok', id: 'ticket' }]);
+  });
+  assert.equal(message.title, 'Critical water-quality alert');
+  assert.equal(message.body, 'Tank 01 · pH: 3.57');
+  assert.equal(message.data.alertId, 'alert-alert');
+});
 
 function job(id, extra = {}) {
   return {

@@ -49,7 +49,7 @@ import {
   validateAcknowledgeNote,
   validateActivityLog,
 } from '@hydrosense/shared';
-import type { ActivityLog, ActivityLogKind, AlertItem, CalibrationLog, MeasuredParameter, Reading, ReportModel, ReportSection, Threshold, TrendParameter } from '@hydrosense/shared';
+import type { ActivityLog, ActivityLogKind, AlertItem, CalibrationLog, MeasuredParameter, Reading, ReportModel, ReportSection, Tank, Threshold, TrendParameter } from '@hydrosense/shared';
 import type { MainTabParamList, RootStackParamList } from './navigation';
 import { api, getAccountProfile, getConfiguredThreshold, listConfiguredThresholds } from './services/client';
 import { canAccess } from './access';
@@ -217,7 +217,7 @@ export function HomeScreen({ navigation }: Props<'Home'>) {
   </Page>;
 }
 
-function TankSummaryCard({ tank, onOpen, onRemove, removeDisabled = false }: { tank: { id: string; name: string; deviceId: string; rearingStartDate: string }; onOpen: () => void; onRemove?: () => void; removeDisabled?: boolean }) {
+function TankSummaryCard({ tank, hardwareName, onOpen, onRemove, removeDisabled = false }: { tank: { id: string; name: string; deviceId: string; rearingStartDate: string }; hardwareName?: string; onOpen: () => void; onRemove?: () => void; removeDisabled?: boolean }) {
   const { colors } = useTheme();
   const reading = useQuery({ queryKey: ['latest-reading', tank.id], queryFn: () => api.getLatestReading(tank.id) });
   const statuses = useQuery({ queryKey: ['device-statuses'], queryFn: () => api.listDeviceStatuses() });
@@ -225,7 +225,7 @@ function TankSummaryCard({ tank, onOpen, onRemove, removeDisabled = false }: { t
   const day = getRaisingDay(tank.rearingStartDate);
   const freshness = reading.data ? readingFreshness(reading.data.timestamp, device?.online) : null;
   return <Card title={tank.name} action={!statuses.isLoading && !statuses.isError ? <Text style={{ color: device ? device.online ? colors.normal : colors.critical : colors.muted, fontWeight: '700' }}>{device ? device.online ? 'Online' : 'Offline' : 'No device status'}</Text> : undefined}>
-    <Text style={{ color: colors.muted }}>{tank.deviceId} · Rearing day {day} of 21</Text>
+    <Text style={{ color: colors.muted }}>{hardwareName ?? tank.deviceId} · Rearing day {day} of 21</Text>
     <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 21, now: day }} style={{ height: 6, backgroundColor: colors.border, borderRadius: 3 }}><View style={{ width: `${day / 21 * 100}%`, height: 6, backgroundColor: colors.teal, borderRadius: 3 }} /></View>
     {statuses.isLoading ? <StateMessage message="Loading connection…" loading /> : statuses.isError ? <StateMessage message={`Could not load connection: ${statuses.error.message}`} /> : null}
     {reading.isLoading ? <StateMessage message="Loading readings…" loading /> : reading.isError ? <StateMessage message={`Could not load readings: ${reading.error.message}`} /> : reading.data ? <Text style={{ color: colors.ink }}>{(['temperature', 'do', 'ph'] as const).map((parameter) => {
@@ -241,7 +241,7 @@ function TankSummaryCard({ tank, onOpen, onRemove, removeDisabled = false }: { t
 }
 
 export function TanksScreen({ navigation }: Props<'Tanks'>) {
-  const { tanks, allTanks, setTankId, isLoading, error, refetch } = useTankSelection();
+  const { tanks, allTanks, setTankId, setHatchery, isLoading, error, refetch } = useTankSelection();
   const { user } = useSession();
   const { colors } = useTheme();
   const canRegisterTank = canAccess(user?.role ?? null, 'registerTank');
@@ -253,6 +253,14 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
   const [deviceId, setDeviceId] = useState('');
   const [tankToRemove, setTankToRemove] = useState<{ id: string; name: string } | null>(null);
   const [siteOpen, setSiteOpen] = useState(false);
+  const [hardwareOpen, setHardwareOpen] = useState(false);
+  const [newHardwareName, setNewHardwareName] = useState('');
+  const [newHardwareId, setNewHardwareId] = useState('');
+  const hardware = useQuery({
+    queryKey: ['hardware-inventory'],
+    queryFn: () => api.listHardwareDevices(),
+    enabled: Boolean(user),
+  });
   const profile = useQuery({
     queryKey: ['profile', user?.id],
     queryFn: () => {
@@ -265,6 +273,7 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['tanks'] }),
       queryClient.invalidateQueries({ queryKey: ['device-statuses'] }),
+      queryClient.invalidateQueries({ queryKey: ['hardware-inventory'] }),
     ]);
   };
   const register = useMutation({
@@ -273,16 +282,20 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
       const tankSite = user?.role === 'manager' ? profile.data?.site?.trim() : site.trim();
       if (user?.role === 'manager' && !tankSite) throw new Error('Your account has no assigned hatchery. Contact an administrator.');
       if (!name.trim() || !tankSite || !deviceId.trim()) throw new Error('Enter a tank name, hatchery and hardware ID.');
+      if (!hardware.data?.some((item) => item.deviceId === deviceId.trim() && item.available)) throw new Error('Select available registered hardware.');
       const tankName = name.trim().toLowerCase();
-  const hardwareId = deviceId.trim().toLowerCase();
-  if (allTanks.some((item) => hatcheryId(item.site) === hatcheryId(tankSite) && item.name.trim().toLowerCase() === tankName)) throw new Error(`A tank named "${name.trim()}" already exists at this location.`);
-  if (allTanks.some((item) => item.deviceId.trim().toLowerCase() === hardwareId)) throw new Error(`Hardware ID "${deviceId.trim()}" is already linked to another tank.`);
+      const hardwareId = deviceId.trim().toLowerCase();
+      if (allTanks.some((item) => hatcheryId(item.site) === hatcheryId(tankSite) && item.name.trim().toLowerCase() === tankName)) throw new Error(`A tank named "${name.trim()}" already exists at this location.`);
+      if (allTanks.some((item) => item.deviceId.trim().toLowerCase() === hardwareId)) throw new Error(`Hardware ID "${deviceId.trim()}" is already linked to another tank.`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(rearingStartDate) || !Number.isFinite(Date.parse(`${rearingStartDate}T00:00:00Z`)) || new Date(`${rearingStartDate}T00:00:00Z`).toISOString().slice(0, 10) !== rearingStartDate) throw new Error('Enter a valid rearing start date in YYYY-MM-DD format.');
       return api.createTank({ name: name.trim(), site: tankSite, rearingStartDate, deviceId: deviceId.trim() }, user?.name ?? '');
     },
     onSuccess: async (tank) => {
       setName(''); setSite(''); setSiteOpen(false); setDeviceId('');
+      queryClient.setQueryData<Tank[]>(['tanks', user?.id], (current) => [...(current ?? []).filter((item) => item.id !== tank.id), tank]);
+      setHatchery(hatcheryId(tank.site));
       setTankId(tank.id);
+      setFormOpen(false);
       await refresh();
     },
   });
@@ -291,8 +304,21 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
       if (!can(user?.role, 'removeTank')) throw new Error('You do not have permission to remove a tank.');
       return api.deleteTank(tankId, user?.name ?? '');
     },
-    onSuccess: refresh,
+    onSuccess: async (_result, removedId) => {
+      queryClient.setQueryData<Tank[]>(['tanks', user?.id], (current) => current?.filter((item) => item.id !== removedId));
+      await refresh();
+    },
   });
+  const addHardware = useMutation({
+    mutationFn: () => api.registerHardware({ deviceId: newHardwareId.trim(), name: newHardwareName.trim() }),
+    onSuccess: async (device) => {
+      setNewHardwareId('');
+      setNewHardwareName('');
+      setDeviceId(device.deviceId);
+      await queryClient.invalidateQueries({ queryKey: ['hardware-inventory'] });
+    },
+  });
+  const availableHardware = (hardware.data ?? []).filter((item) => item.available);
   function confirmRemove(tank: { id: string; name: string }) {
     setTankToRemove(tank);
   }
@@ -300,7 +326,7 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
     <Title icon={<Waves size={23} color={colors.teal} />} detail="Select a tank to view its live readings">Tanks</Title>
     {canRegisterTank && <Button label="Register tank" icon={<Plus size={18} color="white" />} onPress={() => { register.reset(); setFormOpen(true); }} />}
     {remove.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>Could not remove tank: {remove.error.message}</Text>}
-    {isLoading ? <StateMessage message="Loading tanks…" loading /> : error ? <Card><StateMessage message={`Could not load tanks: ${error.message}`} /><Button label="Retry" secondary onPress={refetch} /></Card> : tanks.length ? tanks.map((tank) => <TankSummaryCard key={tank.id} tank={tank} onOpen={() => { setTankId(tank.id); navigation.navigate('Home'); }} onRemove={can(user?.role, 'removeTank') ? () => confirmRemove(tank) : undefined} removeDisabled={allTanks.length <= 1} />) : <StateMessage message="No tanks are available." />}
+    {isLoading ? <StateMessage message="Loading tanks…" loading /> : error ? <Card><StateMessage message={`Could not load tanks: ${error.message}`} /><Button label="Retry" secondary onPress={refetch} /></Card> : tanks.length ? tanks.map((tank) => <TankSummaryCard key={tank.id} tank={tank} hardwareName={hardware.data?.find((device) => device.deviceId === tank.deviceId)?.name} onOpen={() => { setTankId(tank.id); navigation.navigate('Home'); }} onRemove={can(user?.role, 'removeTank') ? () => confirmRemove(tank) : undefined} removeDisabled={allTanks.length <= 1} />) : <StateMessage message="No tanks are available." />}
     <Modal visible={formOpen && canRegisterTank} animationType="slide" onRequestClose={() => setFormOpen(false)}>
       <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.canvas }}>
         <Page>
@@ -308,9 +334,18 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
           <Field label="Tank name" value={name} onChangeText={setName} />
             {user?.role === 'manager' ? profile.isLoading ? <StateMessage message="Loading assigned hatchery…" loading /> : profile.isError ? <><StateMessage message={`Could not load assigned hatchery: ${profile.error.message}`} /><Button label="Retry hatchery" secondary onPress={() => void profile.refetch()} /></> : <DataRow label="Hatchery" value={hatcheryLabel(profile.data?.site)} /> : <View style={{ flexDirection: 'row' }}><FilterDropdown label="Hatchery location" summary={site || 'Select a location'} icon={<MapPin size={14} color={colors.teal} />} options={HATCHERIES.map((item) => ({ value: item.name, label: item.name }))} value={site} expanded={siteOpen} onToggle={() => setSiteOpen((open) => !open)} onChange={(value) => { setSite(value); setSiteOpen(false); }} /></View>}
         <Field label="Rearing start date (YYYY-MM-DD)" value={rearingStartDate} onChangeText={setRearingStartDate} />
-        <Field label="Hardware ID" value={deviceId} onChangeText={setDeviceId} />
+        {hardware.isLoading ? <StateMessage message="Loading registered hardware…" loading /> : hardware.isError
+          ? <><StateMessage message="Could not load registered hardware." /><Button label="Retry hardware" secondary onPress={() => void hardware.refetch()} /></>
+          : <FilterDropdown label="Hardware" summary={availableHardware.find((item) => item.deviceId === deviceId)?.name ?? 'Select hardware'} icon={<Wifi size={14} color={colors.teal} />} options={availableHardware.map((item) => ({ value: item.deviceId, label: item.name }))} value={deviceId} expanded={hardwareOpen} onToggle={() => setHardwareOpen((open) => !open)} onChange={(value) => { setDeviceId(value); setHardwareOpen(false); }} />}
+        {!hardware.isLoading && !hardware.isError && availableHardware.length === 0 && <Text style={{ color: colors.muted }}>No unassigned hardware is available. Ask an administrator to register a device.</Text>}
+        {user?.role === 'admin' && <Card title="Register hardware">
+          <Field label="Hardware name" value={newHardwareName} onChangeText={setNewHardwareName} />
+          <Field label="Hardware ID" value={newHardwareId} onChangeText={setNewHardwareId} />
+          {addHardware.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>Could not register hardware. Check the ID and try again.</Text>}
+          <Button label={addHardware.isPending ? 'Registering hardware…' : 'Add hardware'} secondary disabled={addHardware.isPending || !newHardwareName.trim() || !newHardwareId.trim()} onPress={() => addHardware.mutate()} />
+        </Card>}
           {register.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>{register.error.message}</Text>}
-          <Button label={register.isPending ? 'Registering…' : 'Register tank'} disabled={register.isPending || (user?.role === 'manager' && (profile.isLoading || profile.isError))} onPress={() => register.mutate()} />
+          <Button label={register.isPending ? 'Registering…' : 'Register tank'} disabled={register.isPending || hardware.isLoading || hardware.isError || (user?.role === 'manager' && (profile.isLoading || profile.isError))} onPress={() => register.mutate()} />
           <Button label="Cancel" secondary onPress={() => setFormOpen(false)} disabled={register.isPending} />
         </Page>
       </SafeAreaView>
@@ -549,21 +584,24 @@ export function TrendsScreen() {
   const readings = useQuery({ queryKey: ['mobile-trends', tankId, dates.from, dates.to], queryFn: () => loadAllReadings(api, { tankId: tankId!, ...dates }), enabled: Boolean(tankId) && validRange });
   const alerts = useQuery({ queryKey: ['mobile-trend-alerts', tankId, dates.from, dates.to], queryFn: () => api.listAlerts(tankId), enabled: Boolean(tankId) && validRange });
   const thresholds = useQuery({ queryKey: ['configured-thresholds'], queryFn: listConfiguredThresholds });
-  const parameters: TrendParameter[] = ([{ key: 'temperature', title: 'Temperature', unit: '°C' }, { key: 'do', title: 'DO', unit: 'mg/L' }, { key: 'ph', title: 'pH', unit: 'pH' }] as const).map((parameter) => {
+  const parameters: TrendParameter[] = useMemo(() => ([{ key: 'temperature', title: 'Temperature', unit: '°C' }, { key: 'do', title: 'DO', unit: 'mg/L' }, { key: 'ph', title: 'pH', unit: 'pH' }] as const).map((parameter) => {
     const threshold = thresholds.data?.find((item) => item.parameter === parameter.key) ?? DEFAULT_THRESHOLDS.find((item) => item.parameter === parameter.key);
     return { ...parameter, safeMin: threshold?.min, safeMax: threshold?.max };
-  });
+  }), [thresholds.data]);
   const rows = useMemo(() => prepareTrendRows(readings.data?.rows ?? []).rows, [readings.data]);
-  const stats = parameters.map((parameter) => calculateTrendStatistics(rows, parameter));
+  const stats = useMemo(() => parameters.map((parameter) => calculateTrendStatistics(rows, parameter)), [parameters, rows]);
   const selectedTank = tanks.find((tank) => tank.id === tankId);
   const currentDay = selectedTank ? rearingDay(selectedTank.rearingStartDate) : null;
-  const dailyRows = new Map<string, Reading[]>();
-  rows.forEach((row) => {
-    const day = getManilaDateString(new Date(row.timestamp));
-    const group = dailyRows.get(day) ?? [];
-    group.push(row);
-    dailyRows.set(day, group);
-  });
+  const dailyRows = useMemo(() => {
+    const groups = new Map<string, Reading[]>();
+    rows.forEach((row) => {
+      const day = getManilaDateString(new Date(row.timestamp));
+      const group = groups.get(day) ?? [];
+      group.push(row);
+      groups.set(day, group);
+    });
+    return groups;
+  }, [rows]);
   const alertCounts = new Map<string, { warning: number; critical: number }>();
   (alerts.data ?? []).forEach((alert) => {
     const time = Date.parse(alert.createdAt);
@@ -735,17 +773,18 @@ export function ActivityLogsScreen() {
   const logScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const createLog = useMutation({
     mutationFn: (entry: Omit<ActivityLog, 'id' | 'occurredAt'>) => api.createActivityLog(entry),
-    onSuccess: async () => {
+    onSuccess: async (created) => {
       setModalKind(null);
       setNotes('');
       setWaterChangePercent('');
       setWaterSource('');
       setImpact('Moderate');
       setFormError('');
-      await queryClient.invalidateQueries({ queryKey: ['activity-logs'] });
-      if (scope !== 'hatchery') {
-      } else {
-      }
+      queryClient.setQueryData<ActivityLog[]>(['activity-logs'], (current) => [created, ...(current ?? []).filter((log) => log.id !== created.id)]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['activity-logs'] }),
+        queryClient.invalidateQueries({ queryKey: created.tankId === 'hatchery' ? ['advisories'] : ['advisories', created.tankId] }),
+      ]);
     },
   });
   const filteredLogs = (logs.data ?? [])
@@ -1074,20 +1113,23 @@ export function HistoryScreen() {
   const tankLabel = tanks.find((tank) => tank.id === tankId)?.name ?? 'No tank selected';
   const parameterLabel = parameterOptions.find((option) => option.value === parameter)?.label ?? 'All measured';
   const validRange = isValidManilaDateRange(from, to);
+  const historyKey = JSON.stringify([tankId, from, to]);
+  const [firstPage, setFirstPage] = useState<{ key: string; rows: Reading[] } | null>(null);
   const query = useQuery({
-    queryKey: ['history', tankId, from, to, parameter],
-    queryFn: () => loadAllReadings(api, {
+    queryKey: ['history', tankId, from, to],
+    queryFn: ({ signal }) => loadAllReadings(api, {
       tankId: tankId!,
       from: `${from}T00:00:00+08:00`,
       to: `${to}T23:59:59.999+08:00`,
-    }),
+    }, { signal, onFirstPage: (rows) => setFirstPage({ key: historyKey, rows }) }),
     enabled: Boolean(tankId) && validRange,
   });
+  const partialRows = query.isLoading && firstPage?.key === historyKey ? firstPage.rows : null;
   const parameterValue = (reading: Reading, param: 'do' | 'temperature' | 'ph') => param === 'do' ? reading.doMgL : reading[param];
-  const rows = (query.data?.rows ?? []).filter((row) => parameter === 'all' || Number.isFinite(parameterValue(row, parameter))).sort((a, b) => {
+  const rows = useMemo(() => (query.data?.rows ?? partialRows ?? []).filter((row) => parameter === 'all' || Number.isFinite(parameterValue(row, parameter))).sort((a, b) => {
     const difference = sortKey === 'timestamp' ? a.timestamp.localeCompare(b.timestamp) : parameterValue(a, sortKey) - parameterValue(b, sortKey);
     return ascending ? difference : -difference;
-  });
+  }), [query.data, partialRows, parameter, sortKey, ascending]);
   const visibleRows = rows.slice(0, visibleCount);
   useEffect(() => {
     setVisibleCount(5);
@@ -1113,8 +1155,9 @@ export function HistoryScreen() {
         </View>}
       </View>
       <Card title="Readings" style={{ width: '100%', minWidth: 0 }}>
-        {!validRange ? <StateMessage message="Enter a valid start and end date." /> : !tankId ? <StateMessage message="No tank is selected." /> : query.isLoading ? <StateMessage message="Loading readings…" loading /> : query.isError ? <><StateMessage message={`Could not load readings: ${query.error.message}`} /><Button label="Retry" secondary onPress={() => void query.refetch()} /></> : <>
+        {!validRange ? <StateMessage message="Enter a valid start and end date." /> : !tankId ? <StateMessage message="No tank is selected." /> : query.isLoading && !partialRows ? <StateMessage message="Loading readings…" loading /> : query.isError ? <><StateMessage message={`Could not load readings: ${query.error.message}`} /><Button label="Retry" secondary onPress={() => void query.refetch()} /></> : <>
           <Text style={layout.count}>{rows.length} readings</Text>
+          {partialRows && <StateMessage message="Showing recent readings while the rest load…" loading />}
           {query.data?.truncated && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Some readings could not be loaded. Choose a shorter range for complete results.</Text>}
           <View style={{ width: '100%', minWidth: 0, gap: uiScale.spacing[3] }}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>
@@ -1182,9 +1225,9 @@ export function ReportsScreen() {
     { value: 'alerts', label: 'Alerts' },
     { value: 'raw-readings', label: 'Readings' },
   ];
-  const selectedIds = selectedTanks === null
+  const selectedIds = useMemo(() => selectedTanks === null
     ? tanks.some((tank) => tank.id === tankId) ? [tankId] : []
-    : selectedTanks.filter((id) => tanks.some((tank) => tank.id === id));
+    : selectedTanks.filter((id) => tanks.some((tank) => tank.id === id)), [selectedTanks, tanks, tankId]);
   const selectedTankLabel = selectedIds.length === tanks.length && tanks.length > 0
     ? 'All tanks'
     : selectedIds.length === 1
@@ -1228,11 +1271,11 @@ export function ReportsScreen() {
       };
     },
   });
-  const model = preview.data && validRange && selectedIds.length && user && selectedIds.every((id) => tanks.some((tank) => tank.id === id))
-    ? buildReport({ tankIds: selectedIds, from: start.toISOString(), to: end.toISOString(), sections, format: 'pdf', generatedBy: { name: user.name, role: user.role } }, {
+  const model = useMemo(() => preview.data && validRange && selectedIds.length && user && selectedIds.every((id) => tanks.some((tank) => tank.id === id))
+    ? buildReport({ tankIds: selectedIds, from: new Date(`${from}T00:00:00+08:00`).toISOString(), to: new Date(`${to}T23:59:59.999+08:00`).toISOString(), sections, format: 'pdf', generatedBy: { name: user.name, role: user.role } }, {
       tanks, ...preview.data, advisories: {}, deviceStatuses: [],
-    }, undefined, reportId) : null;
-  const datasetRows = model ? reportDatasetRows(model, dataset) : null;
+    }, undefined, reportId) : null, [preview.data, validRange, selectedIds, user, tanks, from, to, sections, reportId]);
+  const datasetRows = useMemo(() => model ? reportDatasetRows(model, dataset) : null, [model, dataset]);
   const matched = datasetRows ? datasetRows.length - 1 : preview.data ? 0 : null;
   async function shareReport() {
     setSharing(true);

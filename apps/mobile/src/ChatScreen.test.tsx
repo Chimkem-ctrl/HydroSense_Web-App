@@ -66,7 +66,8 @@ describe('mobile chat screen', () => {
     const texts = elements(root, 'Text').map((item) => item.props.children);
     expect(texts).toContain('Jan 1, 2026');
     expect(texts).toContain('Jan 2, 2026');
-    expect(texts).toContain('Deleted user');
+    expect(texts).not.toContain('Deleted user');
+    expect(texts).toContain('HydroSense Team');
     expect(texts).not.toContain('Alice');
     expect(elements(root, 'View').some((item) => item.props.accessibilityLiveRegion === 'polite')).toBe(true);
   });

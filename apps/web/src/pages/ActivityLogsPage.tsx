@@ -55,6 +55,7 @@ export default function ActivityLogsPage() {
       setWaterSource('');
       setFormError('');
       setStatusMessage(created.kind === 'OPERATION' ? 'Hatchery operation logged.' : 'Environmental event logged.');
+      queryClient.setQueryData<ActivityLog[]>(['activity-logs'], (current) => [created, ...(current ?? []).filter((log) => log.id !== created.id)]);
       await queryClient.invalidateQueries({ queryKey: ['activity-logs'] });
       if (created.tankId !== 'hatchery') {
         await queryClient.invalidateQueries({ queryKey: ['advisories', created.tankId] });
