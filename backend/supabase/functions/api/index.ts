@@ -221,7 +221,7 @@ Deno.serve(async (request) => {
       });
     }
 
-    if ((action === "/v1/ingest/readings" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds") && request.method === "POST") {
+    if ((action === "/v1/ingest/readings" || action === "/v1/ingest/live" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds") && request.method === "POST") {
       const hardwareKey = Deno.env.get("HARDWARE_INGEST_API_KEY");
       const suppliedKey = request.headers.get("x-hardware-api-key");
       if (!hardwareKey || !suppliedKey || !await secureEqual(suppliedKey, hardwareKey)) {
@@ -230,7 +230,7 @@ Deno.serve(async (request) => {
 
       const reading = await readJson(request);
       const deviceId = String(reading.deviceId ?? "").trim();
-      if (action !== "/v1/ingest/readings") {
+      if (action !== "/v1/ingest/readings" && action !== "/v1/ingest/live") {
         if (!deviceId) return json({ error: "deviceId is required." }, 400);
         const { data: tank, error: tankError } = await admin.from("tanks")
           .select("id").eq("device_id", deviceId).maybeSingle();
@@ -298,6 +298,58 @@ Deno.serve(async (request) => {
         }
         recordedAt = reading.recordedAt;
         live = !reading.historical && Date.now() - observed <= 90000;
+      }
+
+      if (action === "/v1/ingest/live") {
+        if (!buffered || typeof reading.scheduled !== "boolean" ||
+            invalidProbeParameters(temperature, doMgL, ph).length > 0) {
+          return json({ error: "A valid timestamped sample and scheduled flag are required." }, 400);
+        }
+        const historical = !live;
+        if (historical) {
+          const limits = reading.thresholds;
+          if (!limits || typeof limits !== "object" || Array.isArray(limits) ||
+              !["temperature", "do", "ph"].every((parameter) => {
+                const item = limits[parameter];
+                return item && typeof item === "object" && !Array.isArray(item) &&
+                  isOptionalNumber(item.min) && isOptionalNumber(item.max) &&
+                  (item.min != null || item.max != null) &&
+                  (item.min == null || item.max == null || item.min < item.max);
+              })) {
+            return json({ error: "Historical samples require valid cached thresholds." }, 400);
+          }
+        }
+        const sample = {
+          sourceId: reading.sourceId, recordedAt, deviceId, temperature, doMgL, ph,
+          wifiRssi: isNumber(reading.wifiRssi) && Number.isInteger(reading.wifiRssi) &&
+            reading.wifiRssi >= -127 && reading.wifiRssi <= 0 ? reading.wifiRssi : null,
+          doSaturation: isNumber(reading.doSaturation) ? reading.doSaturation : null,
+          doProbeTemperature: isNumber(reading.doProbeTemperature) ? reading.doProbeTemperature : null,
+        };
+        const { data: result, error: sampleError } = await admin.rpc("process_monitoring_sample", {
+          p_tank_id: tank.id, p_sample: sample, p_scheduled: reading.scheduled,
+          p_historical: historical, p_thresholds: historical ? reading.thresholds : null,
+        });
+        if (sampleError || !result) return serverError(sampleError ?? new Error("Sample transaction returned no result."));
+        if (live || result.alertChanged) {
+          const channel = admin.channel(`monitoring:${tank.id}`, { config: { private: true } });
+          try {
+            const event = live ? {
+              type: "reading", tankId: tank.id, emittedAt: new Date().toISOString(),
+              reading: { id: result.readingId ?? reading.sourceId, tankId: tank.id, timestamp: recordedAt,
+                temperature, doMgL, ph,
+                ...(sample.doSaturation !== null ? { doSaturation: sample.doSaturation } : {}),
+                ...(sample.doProbeTemperature !== null ? { doProbeTemperature: sample.doProbeTemperature } : {}) },
+              persisted: result.saved, alertChanged: result.alertChanged,
+            } : { type: "alert_notification", tankId: tank.id, emittedAt: new Date().toISOString() };
+            const broadcast = await channel.httpSend(live ? "reading" : "alert_notification", event);
+            if (!broadcast.success) throw new Error(broadcast.error);
+          } catch (error) {
+            console.error("Could not broadcast monitoring sample:", error);
+            return json({ error: "Live delivery is unavailable. Retry the sample." }, 503);
+          }
+        }
+        return json({ accepted: true, saved: result.saved, readingId: result.readingId ?? null }, 201);
       }
 
       const optionalNumber = (value: unknown) => {
@@ -766,22 +818,81 @@ Deno.serve(async (request) => {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
+    if (action === "/v1/alert-notifications" && request.method === "GET") {
+      let query = admin.from("web_alert_notifications")
+        .select("id,alert_id,tank_id,parameter,value,threshold,severity,delayed,observed_at,created_at")
+        .eq("user_id", profile.id).is("read_at", null);
+      if (profile.role !== "admin") {
+        const sites = siteVariants(profile.site);
+        if (!sites.length) return json([]);
+        const { data: scopedTanks, error: scopeError } = await admin.from("tanks").select("id").in("site", sites);
+        if (scopeError) return serverError(scopeError);
+        const ids = (scopedTanks ?? []).map((tank) => tank.id);
+        if (!ids.length) return json([]);
+        query = query.in("tank_id", ids);
+      }
+      const { data, error } = await query.order("created_at").order("id").limit(100);
+      if (error) return serverError(error);
+      return json((data ?? []).map((item) => ({
+        id: item.id, alertId: item.alert_id, tankId: item.tank_id,
+        parameter: item.parameter, value: item.value, threshold: item.threshold,
+        severity: item.severity, delayed: item.delayed, observedAt: item.observed_at,
+        createdAt: item.created_at,
+      })));
+    }
+
+    const readAlertNotification = action.match(/^\/v1\/alert-notifications\/([^/]+)\/read$/);
+    if (readAlertNotification && request.method === "POST") {
+      const id = decodeURIComponent(readAlertNotification[1]);
+      const { data: notification, error: lookupError } = await admin.from("web_alert_notifications")
+        .select("id,tank_id").eq("id", id).eq("user_id", profile.id).maybeSingle();
+      if (lookupError) return serverError(lookupError);
+      if (!notification) return json({ error: "Notification not found." }, 404);
+      if (profile.role !== "admin") {
+        const { data: tank, error: tankError } = await admin.from("tanks").select("site").eq("id", notification.tank_id).maybeSingle();
+        if (tankError) return serverError(tankError);
+        if (!tank || !siteVariants(profile.site).includes(tank.site)) return json({ error: "Notification not found." }, 404);
+      }
+      const { error } = await admin.from("web_alert_notifications")
+        .update({ read_at: new Date().toISOString() }).eq("id", id).eq("user_id", profile.id).is("read_at", null);
+      if (error) return serverError(error);
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
     if (action === "/v1/alerts" && request.method === "GET") {
-      let query = admin.from("alerts").select("id,tank_id,parameter,value,threshold,severity,status,created_at,acknowledged_by,acknowledged_at,note");
+      let query = admin.from("alerts").select("id,tank_id,parameter,value,threshold,severity,status,created_at,acknowledged_by,acknowledged_at,note,delayed");
+      if (profile.role !== "admin") {
+        const sites = siteVariants(profile.site);
+        if (!sites.length) return json([]);
+        const { data: scopedTanks, error: scopeError } = await admin.from("tanks").select("id").in("site", sites);
+        if (scopeError) return serverError(scopeError);
+        const ids = (scopedTanks ?? []).map((tank) => tank.id);
+        if (!ids.length) return json([]);
+        query = query.in("tank_id", ids);
+      }
       if (url.searchParams.get("tank_id")) query = query.eq("tank_id", url.searchParams.get("tank_id"));
       const { data, error } = await query.order("created_at", { ascending: false });
       if (error) return serverError(error);
       return json(data?.map((alert) => ({
         id: alert.id, tankId: alert.tank_id, parameter: alert.parameter, value: alert.value,
         threshold: alert.threshold, severity: alert.severity, status: alert.status,
-        createdAt: alert.created_at, acknowledgedBy: alert.acknowledged_by,
+        createdAt: alert.created_at, delayed: alert.delayed, acknowledgedBy: alert.acknowledged_by,
         acknowledgedAt: alert.acknowledged_at, note: alert.note,
       })));
     }
 
     const alertResponse = action.match(/^\/v1\/alerts\/([^/]+)\/responses$/);
     if (alertResponse && request.method === "GET") {
-      const { data, error } = await admin.from("alert_responses").select("*").eq("alert_id", decodeURIComponent(alertResponse[1])).order("created_at");
+      const alertId = decodeURIComponent(alertResponse[1]);
+      if (profile.role !== "admin") {
+        const { data: alert, error: alertError } = await admin.from("alerts").select("tank_id").eq("id", alertId).maybeSingle();
+        if (alertError) return serverError(alertError);
+        if (!alert) return json({ error: "Alert not found." }, 404);
+        const { data: tank, error: tankError } = await admin.from("tanks").select("site").eq("id", alert.tank_id).maybeSingle();
+        if (tankError) return serverError(tankError);
+        if (!tank || !siteVariants(profile.site).includes(tank.site)) return json({ error: "Alert not found." }, 404);
+      }
+      const { data, error } = await admin.from("alert_responses").select("*").eq("alert_id", alertId).order("created_at");
       if (error) return serverError(error);
       return json(data?.map((response) => ({
         id: response.id, alertId: response.alert_id, status: response.status,
@@ -800,6 +911,14 @@ Deno.serve(async (request) => {
         return json({ error: status === "resolved" ? "Resolution notes must be 3 to 500 characters." : "Acknowledgement notes must be empty or 3 to 500 characters." }, 400);
       }
       const alertId = decodeURIComponent(alertAction[1]);
+      if (profile.role !== "admin") {
+        const { data: alert, error: alertError } = await admin.from("alerts").select("tank_id").eq("id", alertId).maybeSingle();
+        if (alertError) return serverError(alertError);
+        if (!alert) return json({ error: "Alert not found." }, 404);
+        const { data: tank, error: tankError } = await admin.from("tanks").select("site").eq("id", alert.tank_id).maybeSingle();
+        if (tankError) return serverError(tankError);
+        if (!tank || !siteVariants(profile.site).includes(tank.site)) return json({ error: "Alert not found." }, 404);
+      }
       const updates: Record<string, unknown> = { status, note: input.note };
       if (status === "acknowledged") {
         updates.acknowledged_by = actor;

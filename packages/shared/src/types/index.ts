@@ -69,6 +69,7 @@ export interface AlertItem {
   severity: 'warning' | 'critical';
   status: 'open' | 'acknowledged' | 'resolved';
   createdAt: string;
+  delayed?: boolean;
   acknowledgedBy?: string;
   acknowledgedAt?: string;
   note?: string;
@@ -81,6 +82,19 @@ export interface AlertResponse {
   note: string;
   createdAt: string;
   createdBy: string;
+}
+
+export interface AlertNotification {
+  id: string;
+  alertId: string;
+  tankId: string;
+  parameter: string;
+  value: number;
+  threshold: string;
+  severity: 'warning' | 'critical';
+  delayed: boolean;
+  observedAt: string;
+  createdAt: string;
 }
 
 export interface ManualEntry {
@@ -182,6 +196,8 @@ export interface LiveReadingEvent {
   tankId: string;
   emittedAt: string;
   reading: Reading;
+  persisted?: boolean;
+  alertChanged?: boolean;
 }
 
 export interface LiveDeviceEvent {
@@ -191,7 +207,13 @@ export interface LiveDeviceEvent {
   status: DeviceStatus;
 }
 
-export type LiveEvent = LiveReadingEvent | LiveDeviceEvent;
+export interface LiveAlertNotificationEvent {
+  type: 'alert_notification';
+  tankId: string;
+  emittedAt: string;
+}
+
+export type LiveEvent = LiveReadingEvent | LiveDeviceEvent | LiveAlertNotificationEvent;
 
 export interface DateRange {
   from: string;

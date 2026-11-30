@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient } from '@tanstack/react-query';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
+import { shareLatestReading } from '@hydrosense/shared';
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -13,6 +14,8 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+queryClient.setQueryDefaults(['latest-reading'], { structuralSharing: shareLatestReading });
 
 export const queryPersister = createAsyncStoragePersister({
   storage: AsyncStorage,

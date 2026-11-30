@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@aivangogh/ph-address": "2026.2.4",
+    "@supabase/supabase-js": "^2.91.0",
     "country-data-list": "^1.6.3",
     "country-flag-icons": "^1.6.20",
     "libphonenumber-js": "^1.13.16"

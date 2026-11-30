@@ -15,12 +15,12 @@ export function CriticalAlertModal() {
   const { allTanks, isLoading: tanksLoading, error: tanksError } = useTankSelection();
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: ['alerts', 'all'], queryFn: () => api.listAlerts(), enabled: Boolean(user), refetchInterval: 5000 });
-  const critical = (query.data ?? [])
-    .filter((alert) => alert.status === 'open' && alert.severity === 'critical')
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const alert = critical[0];
+  const openAlerts = (query.data ?? [])
+    .filter((alert) => alert.status === 'open')
+    .sort((a, b) => (a.severity === b.severity ? b.createdAt.localeCompare(a.createdAt) : a.severity === 'critical' ? -1 : 1));
+  const alert = openAlerts[0];
   const mutation = useMutation({
-    mutationFn: (alertId: string) => api.acknowledgeAlert(alertId, { note: CRITICAL_ACK_NOTE, user: user?.name ?? 'Mobile user' }),
+    mutationFn: (alertId: string) => api.acknowledgeAlert(alertId, { note: alert?.severity === 'critical' ? CRITICAL_ACK_NOTE : 'Acknowledged from the warning alert banner.', user: user?.name ?? 'Mobile user' }),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['alerts'] }),
@@ -38,15 +38,17 @@ export function CriticalAlertModal() {
   });
   if (!alert) return mutation.isError ? <View accessibilityRole="alert" style={{ padding: 12, gap: 6, backgroundColor: colors.surface }}><Text style={{ color: colors.critical }}>Acknowledgement failed: {mutation.error.message}</Text><Button label="Dismiss" secondary onPress={() => mutation.reset()} /></View> : null;
   const tankName = tanksLoading ? 'Loading tank…' : tanksError ? 'Tank unavailable' : allTanks.find((tank) => tank.id === alert.tankId)?.name ?? 'Unknown tank';
-  return <View accessibilityRole="alert" style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6, borderBottomWidth: 1, borderBottomColor: colors.critical, backgroundColor: colors.surface }}>
+  const color = alert.severity === 'critical' ? colors.critical : colors.warning;
+  const label = alert.severity === 'critical' ? 'Critical' : 'Warning';
+  return <View accessibilityRole="alert" style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 6, borderBottomWidth: 1, borderBottomColor: color, backgroundColor: colors.surface }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-      <AlertTriangle size={19} color={colors.critical} />
+      <AlertTriangle size={19} color={color} />
       <View style={{ flex: 1 }}>
-        <Text style={{ color: colors.critical, fontWeight: '800' }}>Critical Alert · {formatMeasuredParameterLabel(alert.parameter)} {alert.value}</Text>
-        <Text style={{ color: colors.muted, fontSize: 12 }}>{tankName} · {formatManilaDateTime(alert.createdAt)} PHT{critical.length > 1 ? ` · ${critical.length - 1} more` : ''}</Text>
+        <Text style={{ color, fontWeight: '800' }}>{label} Alert · {formatMeasuredParameterLabel(alert.parameter)} {alert.value}</Text>
+        <Text style={{ color: colors.muted, fontSize: 12 }}>{tankName} · {formatManilaDateTime(alert.createdAt)} PHT{openAlerts.length > 1 ? ` · ${openAlerts.length - 1} more` : ''}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Acknowledge critical alert" disabled={mutation.isPending} onPress={() => mutation.mutate(alert.id)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: colors.critical }}>
-        <Text style={{ color: colors.critical, fontWeight: '700' }}>{mutation.isPending ? 'Saving…' : 'Acknowledge'}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Acknowledge ${label.toLowerCase()} alert`} disabled={mutation.isPending} onPress={() => mutation.mutate(alert.id)} style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 12, borderWidth: 1, borderColor: color }}>
+        <Text style={{ color, fontWeight: '700' }}>{mutation.isPending ? 'Saving…' : 'Acknowledge'}</Text>
       </Pressable>
     </View>
     {mutation.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>{mutation.error.message}</Text>}

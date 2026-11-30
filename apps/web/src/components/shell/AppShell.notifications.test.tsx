@@ -1,0 +1,113 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AlertNotification } from '@hydrosense/shared';
+
+const state = vi.hoisted(() => ({
+  items: [] as AlertNotification[],
+  failDismiss: false,
+  setTankId: vi.fn(),
+  setHatchery: vi.fn(),
+  connectionListener: null as null | ((state: string) => void),
+}));
+
+vi.mock('../../app/api', () => ({
+  api: {},
+  notificationsApi: {
+    listAlertNotifications: async () => [...state.items],
+    markAlertNotificationRead: async (id: string) => {
+      if (state.failDismiss) throw new Error('network error');
+      state.items = state.items.filter((item) => item.id !== id);
+    },
+  },
+  liveClient: {
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    subscribeConnection: (listener: (value: string) => void) => {
+      state.connectionListener = listener;
+      listener('connected');
+      return () => { state.connectionListener = null; };
+    },
+  },
+}));
+vi.mock('../../app/auth/RoleContext', () => ({
+  useAuth: () => ({ id: 'user', role: 'admin' }),
+  useRole: () => ({ role: 'admin', userName: 'Admin' }),
+}));
+vi.mock('../../app/tank/TankContext', () => ({
+  useSelectedTank: () => ({
+    tankId: 'tank-a', setTankId: state.setTankId, hatchery: 'all', setHatchery: state.setHatchery,
+    tanks: [{ id: 'tank-a', name: 'Tank A', site: 'camiguin-sagay', deviceId: 'device' }],
+  }),
+}));
+vi.mock('../../app/data/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../app/data/hooks')>();
+  return {
+    ...actual,
+    useTanks: () => ({ data: [{ id: 'tank-b', name: 'Tank B', site: 'camiguin-benoni' }] }),
+    useDeviceStatuses: () => ({ data: [] }),
+    useOpenAlerts: () => ({ data: [] }),
+    usePendingRequests: () => ({ data: [] }),
+    useProfileSite: () => ({}),
+  };
+});
+vi.mock('../../hooks/useChatThreads', () => ({ useChatThreads: () => ({ data: [] }) }));
+vi.mock('../common/HatcherySelect', () => ({ HatcherySelect: () => null }));
+
+import { AppShell } from './AppShell';
+
+function AlertPage() {
+  const location = useLocation();
+  return <div>{location.state?.showResolvedAlerts ? 'Resolved alerts' : 'Open alerts'}</div>;
+}
+
+function renderShell(client: QueryClient) {
+  return render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/']}>
+    <Routes><Route element={<AppShell />}><Route index element={<div>Home</div>} /><Route path="/alerts" element={<AlertPage />} /></Route></Routes>
+  </MemoryRouter></QueryClientProvider>);
+}
+
+beforeEach(() => {
+  state.items = [];
+  state.failDismiss = false;
+  state.connectionListener = null;
+  state.setTankId.mockClear();
+  state.setHatchery.mockClear();
+});
+afterEach(cleanup);
+
+it('shows a delayed alert received after reconnect and preserves it when dismissal fails', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderShell(client);
+  await waitFor(() => expect(client.getQueryState(['alert-notifications', 'user'])?.status).toBe('success'));
+  state.items = [{
+    id: 'notice', alertId: 'alert', tankId: 'tank-b', parameter: 'ph', value: 9,
+    threshold: '<8', severity: 'warning', delayed: true,
+    observedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-02T00:00:00Z',
+  }];
+  act(() => { state.connectionListener?.('connected'); });
+  expect(await screen.findByText(/Delayed warning alert: pH 9/i)).toBeInTheDocument();
+  expect(screen.getByText(/Tank B/)).toBeInTheDocument();
+  state.failDismiss = true;
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss alert notification' }));
+  expect(await screen.findByText('Could not dismiss this notification. Please try again.')).toBeInTheDocument();
+  expect(state.items).toHaveLength(1);
+  state.failDismiss = false;
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss alert notification' }));
+  await waitFor(() => expect(screen.queryByText(/Delayed warning alert: pH 9/i)).not.toBeInTheDocument());
+  expect(state.items).toHaveLength(0);
+});
+
+it('opens the delayed alert in its hatchery and resolved tab', async () => {
+  state.items = [{
+    id: 'notice', alertId: 'alert', tankId: 'tank-b', parameter: 'do', value: 2,
+    threshold: '>4', severity: 'critical', delayed: true,
+    observedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-02T00:00:00Z',
+  }];
+  renderShell(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  fireEvent.click(await screen.findByRole('link', { name: 'View alert' }));
+  expect(state.setTankId).toHaveBeenCalledWith('tank-b');
+  expect(state.setHatchery).toHaveBeenCalledWith('camiguin-benoni');
+  expect(await screen.findByText('Resolved alerts')).toBeInTheDocument();
+});

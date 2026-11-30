@@ -16,7 +16,7 @@ function setup(role = 'admin', status = 'approved') {
     { id: 'member', first_name: 'John', last_name: 'Smith', email: 'john@example.test', role: 'operator', status: 'approved', site: 'site', active: true, last_active: 'today' },
     { id: 'other-admin', first_name: 'Other', last_name: 'Admin', email: 'other@example.test', role: 'admin', status: 'approved', active: true },
   ];
-  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], hardware_inventory: [], push_devices: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], alert_responses: [], device_statuses: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
+  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], hardware_inventory: [], push_devices: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], web_alert_notifications: [], alert_responses: [], device_statuses: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
   const failures = {};
   const uploads = [];
   const inserts = [];
@@ -24,7 +24,14 @@ function setup(role = 'admin', status = 'approved') {
   let nextUserId = 0;
   let signupRequest;
   const rpcRequests = [];
+  const broadcasts = [];
   const db = {
+    channel(topic, options) {
+      return { httpSend: async (event, payload) => {
+        broadcasts.push({ topic, options, event, payload });
+        return failures.broadcast ? { success: false, error: 'unavailable' } : { success: true };
+      } };
+    },
     storage: {
       from(bucket) {
         return {
@@ -46,6 +53,11 @@ function setup(role = 'admin', status = 'approved') {
       return { error: null };
     } } },
     async rpc(name, args) {
+      if (name === 'process_monitoring_sample') {
+        rpcRequests.push({ name, args });
+        if (failures[name]) return { data: null, error: { message: failures[name] } };
+        return { data: failures.liveResult ?? { saved: args.p_scheduled, alertChanged: false }, error: null };
+      }
       if (name === 'register_push_device') {
         if (failures[name]) return { data: null, error: { message: failures[name] } };
         tables.push_devices = tables.push_devices.filter((item) => item.token !== args.p_token);
@@ -180,6 +192,7 @@ function setup(role = 'admin', status = 'approved') {
     uploads,
     inserts,
     rpcRequests,
+    broadcasts,
     get signupRequest() { return signupRequest; },
     raw: (request) => handler(request),
     hardwareRequest: (path, body, key = 'hardware-key') => handler(new Request(`https://example.test/functions/v1/api${path}`, {
@@ -200,6 +213,64 @@ function setup(role = 'admin', status = 'approved') {
     })),
   };
 }
+
+test('live samples authenticate, broadcast, and preserve transaction decisions', async () => {
+  const app = setup();
+  const sample = {
+    deviceId: 'node', sourceId: '11111111-1111-4111-8111-111111111111',
+    recordedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    historical: false, scheduled: false, temperature: 28, doMgL: 6, ph: 7,
+  };
+  assert.equal((await app.hardwareRequest('/v1/ingest/live', sample, 'wrong')).status, 401);
+  let response = await app.hardwareRequest('/v1/ingest/live', sample);
+  assert.equal(response.status, 201);
+  assert.equal((await response.json()).saved, false);
+  assert.equal(app.broadcasts.at(-1).payload.persisted, false);
+  assert.equal(app.rpcRequests.at(-1).args.p_scheduled, false);
+  response = await app.hardwareRequest('/v1/ingest/live', { ...sample, scheduled: true });
+  assert.equal((await response.json()).saved, true);
+  app.failures.liveResult = { saved: true, alertChanged: true, readingId: 'reading' };
+  response = await app.hardwareRequest('/v1/ingest/live', sample);
+  assert.equal((await response.json()).saved, true);
+  assert.equal(app.broadcasts.at(-1).payload.alertChanged, true);
+  app.failures.broadcast = true;
+  assert.equal((await app.hardwareRequest('/v1/ingest/live', sample)).status, 503);
+  assert.equal((await app.hardwareRequest('/v1/ingest/live', { ...sample, historical: true })).status, 400);
+  const limits = { temperature: { min: 26, max: 32 }, do: { min: 4, max: null }, ph: { min: 7, max: 8 } };
+  app.failures.broadcast = false;
+  assert.equal((await app.hardwareRequest('/v1/ingest/live', { ...sample, historical: true, thresholds: limits })).status, 201);
+  assert.equal(app.rpcRequests.at(-1).args.p_historical, true);
+  assert.equal(app.broadcasts.at(-1).event, 'alert_notification');
+});
+
+test('web alert notifications are user- and hatchery-scoped and remain until dismissed', async () => {
+  const app = setup('operator');
+  app.tables.tanks.push({ id: 'foreign', device_id: 'other', site: 'camiguin-benoni' });
+  app.tables.web_alert_notifications.push(
+    { id: 'mine', user_id: 'actor', alert_id: 'a', tank_id: 'tank', parameter: 'ph', value: 9, threshold: '<8', severity: 'warning', delayed: true, observed_at: '2026-01-01T00:00:00Z', created_at: '2026-01-02T00:00:00Z', read_at: null },
+    { id: 'other-user', user_id: 'member', alert_id: 'a', tank_id: 'tank', read_at: null },
+    { id: 'foreign-site', user_id: 'actor', alert_id: 'b', tank_id: 'foreign', read_at: null },
+  );
+  const notifications = await (await app.request('/v1/alert-notifications')).json();
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].id, 'mine');
+  assert.equal(notifications[0].delayed, true);
+  assert.equal((await app.request('/v1/alert-notifications/other-user/read', 'POST')).status, 404);
+  assert.equal((await app.request('/v1/alert-notifications/foreign-site/read', 'POST')).status, 404);
+  assert.equal((await app.request('/v1/alert-notifications/mine/read', 'POST')).status, 204);
+  assert.deepEqual(await (await app.request('/v1/alert-notifications')).json(), []);
+  assert.equal((await app.request('/v1/alert-notifications/mine/read', 'POST')).status, 204);
+});
+
+test('alert responses and actions are restricted to the user hatchery', async () => {
+  const app = setup('manager');
+  app.tables.tanks.push({ id: 'foreign', device_id: 'other', site: 'camiguin-benoni' });
+  app.tables.alerts.push({ id: 'foreign-alert', tank_id: 'foreign', status: 'open' });
+  assert.equal((await app.request('/v1/alerts/foreign-alert/responses')).status, 404);
+  assert.equal((await app.request('/v1/alerts/foreign-alert/acknowledge', 'POST', { note: '' })).status, 404);
+  assert.equal((await app.request('/v1/alerts/foreign-alert/resolve', 'POST', { note: 'resolved' })).status, 404);
+  assert.deepEqual(await (await app.request('/v1/alerts')).json(), []);
+});
 
 test('report metadata is validated, export-role authorized, and inserted idempotently', async () => {
   const app = setup('operator');

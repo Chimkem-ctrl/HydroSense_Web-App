@@ -106,14 +106,15 @@ Most API queries refresh every 30 seconds while active; the alert feed, badge,
 and pending account requests refresh every 5 seconds in the foreground and on
 resume. The badge counts open alerts plus pending requests for admins, matching
 the web; it is not a per-user unread count. There is no notification read-state
-store. Set `EXPO_PUBLIC_WS_URL`
-only if a compatible live WebSocket service is available; the Supabase REST
-function does not itself provide that stream.
+store. With the Supabase project URL and publishable key configured, the app
+uses private Realtime channels for live samples. Set `EXPO_PUBLIC_WS_URL` only
+if a compatible alternative live WebSocket service is available.
 
 ## Android push alerts
 
-Push replaces SIM900 SMS for new water-quality alerts. Each active, approved
-account's registered Android devices receive alerts, regardless of tank.
+Push replaces SIM900 SMS for new water-quality alerts. Registered Android
+devices belonging to approved, active users at the affected hatchery and
+administrators receive alerts. Replayed offline alerts are marked delayed.
 Sign in and allow notifications; the app shows a dismissible notice if registration
 fails and retries temporary Google push service failures, on reconnection, or when
 returning to the app. In My Profile, select Enable push notifications to request permission

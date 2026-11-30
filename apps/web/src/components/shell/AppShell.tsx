@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ASSETS } from '../../config/assets';
 import {
   Activity,
@@ -25,12 +26,12 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { canAccessRole, hatcheryId } from '@hydrosense/shared';
-import { liveClient } from '../../app/api';
+import { liveClient, notificationsApi } from '../../app/api';
 import { NAV_ITEMS, ROLE_LABELS } from '../../app/config';
 import { useAuth, useRole } from '../../app/auth/RoleContext';
 import { signOut } from '../../services/authService';
 import { useSelectedTank } from '../../app/tank/TankContext';
-import { useDeviceStatuses, useOpenAlerts, usePendingRequests, useProfileSite } from '../../app/data/hooks';
+import { useAlertNotifications, useDeviceStatuses, useOpenAlerts, usePendingRequests, useProfileSite, useTanks } from '../../app/data/hooks';
 import { formatManilaDateTime, formatMeasuredParameterLabel } from '@hydrosense/shared';
 import { CriticalAlertModal } from './CriticalAlertModal';
 import { HatcherySelect } from '../common/HatcherySelect';
@@ -73,9 +74,19 @@ export function AppShell() {
   const { role, userName } = useRole();
   const user = useAuth();
   if (!user) throw new Error('AppShell must be used by an authenticated user.');
-  const { tankId, setTankId, hatchery, tanks } = useSelectedTank();
+  const { tankId, setTankId, hatchery, setHatchery, tanks } = useSelectedTank();
+  const allTanks = useTanks();
   const devices = useDeviceStatuses();
   const alerts = useOpenAlerts();
+  const alertNotifications = useAlertNotifications();
+  const queryClient = useQueryClient();
+  const dismissAlertNotification = useMutation({
+    mutationFn: (id: string) => {
+      if (!notificationsApi) throw new Error('Alert notifications are unavailable.');
+      return notificationsApi.markAlertNotificationRead(id);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['alert-notifications', user.id] }),
+  });
   const pendingRequests = usePendingRequests();
   const chatThreads = useChatThreads();
   const site = useProfileSite(role !== 'admin');
@@ -170,16 +181,25 @@ export function AppShell() {
   const visibleItems = NAV_ITEMS.filter((item) => canAccessRole(role, item.roles));
   const openAlerts = (alerts.data ?? []).filter((alert) => alert.status === 'open' && tanks.some((tank) => tank.id === alert.tankId));
   const criticalAlerts = openAlerts.filter((alert) => alert.severity === 'critical');
+  const unreadAlertNotifications = alertNotifications.data ?? [];
+  const nextAlertNotification = unreadAlertNotifications[0];
+  const notifiedAlertIds = new Set(unreadAlertNotifications.map((notification) => notification.alertId));
+  const otherOpenAlerts = openAlerts.filter((alert) => !notifiedAlertIds.has(alert.id));
   const pendingCount = role === 'admin' ? (pendingRequests.data ?? []).filter((request) => hatchery === 'all' || Boolean(request.hatcheryId && hatcheryId(request.hatcheryId) === hatchery)).length : 0;
   const alertCount = openAlerts.length + pendingCount;
   const visibleExportNotifications = exportNotifications.filter((notification) => notification.userId === user.id);
-  const notificationCount = alertCount + visibleExportNotifications.length;
+  const notificationCount = otherOpenAlerts.length + pendingCount + unreadAlertNotifications.length + visibleExportNotifications.length;
   const unreadMessages = (chatThreads.data ?? []).reduce((total, thread) => total + thread.unreadCount, 0);
   const alertLabel = `${alertCount} open ${alertCount === 1 ? 'alert' : 'alerts'}${role === 'admin' && pendingRequests.isError
     ? ', account requests unavailable'
     : role === 'admin' && pendingRequests.isLoading
       ? ', loading account requests'
-      : pendingCount ? `, including ${pendingCount} pending account ${pendingCount === 1 ? 'request' : 'requests'}` : ''}${visibleExportNotifications.length ? `, ${visibleExportNotifications.length} export ${visibleExportNotifications.length === 1 ? 'notification' : 'notifications'}` : ''}`;
+      : pendingCount ? `, including ${pendingCount} pending account ${pendingCount === 1 ? 'request' : 'requests'}` : ''}${unreadAlertNotifications.length ? `, ${unreadAlertNotifications.length} unread alert ${unreadAlertNotifications.length === 1 ? 'notification' : 'notifications'}` : ''}${visibleExportNotifications.length ? `, ${visibleExportNotifications.length} export ${visibleExportNotifications.length === 1 ? 'notification' : 'notifications'}` : ''}`;
+  const selectAlertTank = (targetTankId: string) => {
+    const target = allTanks.data?.find((tank) => tank.id === targetTankId);
+    if (role === 'admin' && target) setHatchery(hatcheryId(target.site));
+    setTankId(targetTankId);
+  };
   const notifyActivityExport = () => {
     const notification = { id: nextExportNotificationId.current++, userId: user.id, createdAt: new Date().toISOString() };
     setExportNotifications((current) => [notification, ...current]);
@@ -217,6 +237,16 @@ export function AppShell() {
 
       <div className="main-area">
         {criticalAlerts.length > 0 && <CriticalAlertModal alerts={criticalAlerts} tanks={tanks} onView={setTankId} />}
+        {nextAlertNotification && <section className="web-alert-banner" role="alert">
+          <AlertTriangle size={20} aria-hidden="true" />
+          <div>
+            <strong>{nextAlertNotification.delayed ? 'Delayed ' : ''}{nextAlertNotification.severity} alert: {formatMeasuredParameterLabel(nextAlertNotification.parameter)} {nextAlertNotification.value}</strong>
+            <p>{allTanks.data?.find((tank) => tank.id === nextAlertNotification.tankId)?.name ?? 'Tank unavailable'} · {nextAlertNotification.threshold} · {formatManilaDateTime(nextAlertNotification.observedAt)} PHT</p>
+            <Link to="/alerts" state={nextAlertNotification.delayed ? { showResolvedAlerts: true } : { showOpenAlerts: true }} onClick={() => selectAlertTank(nextAlertNotification.tankId)}>View alert</Link>
+            {dismissAlertNotification.isError && <p>Could not dismiss this notification. Please try again.</p>}
+          </div>
+          <button type="button" className="icon-button" aria-label="Dismiss alert notification" disabled={dismissAlertNotification.isPending} onClick={() => dismissAlertNotification.mutate(nextAlertNotification.id)}><X size={18} /></button>
+        </section>}
         <main className="page-content glass-screen">
           <div className="page-controls" aria-label="Dashboard controls">
             <button type="button" className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19} /></button>
@@ -236,6 +266,13 @@ export function AppShell() {
               {notificationsOpen && <div className="notification-popover" role="dialog" aria-label="Current notifications">
                 <div className="notification-popover-head"><strong>Notifications</strong><span>{notificationCount} current</span></div>
                 <ul className="notification-list">
+                  {alertNotifications.isError && <li className="notification-empty">Alert notifications could not be loaded. <button type="button" onClick={() => void alertNotifications.refetch()}>Retry</button></li>}
+                  {unreadAlertNotifications.map((notification) => (
+                    <li key={notification.id}><Link to="/alerts" state={notification.delayed ? { showResolvedAlerts: true } : { showOpenAlerts: true }} className="notification-item" onClick={() => selectAlertTank(notification.tankId)}>
+                      <AlertTriangle size={18} className={`notification-icon notification-icon-${notification.severity}`} aria-hidden="true" />
+                      <span><strong>{notification.delayed ? 'Delayed ' : ''}{formatMeasuredParameterLabel(notification.parameter)} {notification.severity}</strong><small>{allTanks.data?.find((tank) => tank.id === notification.tankId)?.name ?? 'Tank unavailable'} · {notification.value} · {notification.threshold} · {formatManilaDateTime(notification.observedAt)} PHT</small></span>
+                    </Link></li>
+                  ))}
                   {visibleExportNotifications.map((notification) => (
                     <li key={notification.id} className="notification-item notification-export">
                       <FileDown size={18} className="notification-icon notification-icon-info" aria-hidden="true" />
@@ -244,7 +281,7 @@ export function AppShell() {
                     </li>
                   ))}
                   {pendingCount > 0 && <li><Link to="/admin/users" className="notification-item"><UserRound size={18} className="notification-icon notification-icon-info" aria-hidden="true" /><span><strong>{pendingCount} pending account {pendingCount === 1 ? 'request' : 'requests'}</strong><small>Review in Users &amp; Roles</small></span></Link></li>}
-                  {openAlerts.map((alert) => (
+                  {otherOpenAlerts.map((alert) => (
                     <li key={alert.id}><Link to="/alerts" className="notification-item">
                       <AlertTriangle size={18} className={`notification-icon notification-icon-${alert.severity}`} aria-hidden="true" />
                       <span><strong>{formatMeasuredParameterLabel(alert.parameter)} {alert.severity}</strong><small>{alert.value} · {alert.threshold} · {formatManilaDateTime(alert.createdAt)}</small></span>

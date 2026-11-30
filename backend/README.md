@@ -10,6 +10,31 @@ This directory contains the HydroSense Supabase PostgreSQL database, authenticat
 - **Edge Functions** expose the HydroSense `/v1` REST API.
 - **Supabase Realtime** is enabled for readings, device status, and alerts.
 
+## Live monitoring rollout
+
+The new hardware endpoint `/v1/ingest/live` evaluates each timestamped sample
+transactionally. Ordinary samples are broadcast on private Realtime channels;
+scheduled samples and every threshold violation are persisted. New alerts and
+escalations queue push notifications for approved users at the affected
+hatchery and administrators. Web alerts are retained per user until dismissed,
+with a snapshot for each new alert or escalation. Offline samples are replayed
+with cached thresholds; delayed alerts are marked in the web inbox, alert list,
+and Android push.
+
+Apply the live-monitoring migration before deploying the updated API, then
+release configured web and mobile clients and update the firmware. The Realtime
+server must support HTTP broadcast and private channel authorization. Configure
+the push dispatcher and its scheduler as described below. Samples without a
+valid timestamp or cached thresholds cannot be replayed automatically.
+Connectivity outages delay delivery, and the 15-second cadence is approximate.
+
+Android push uses the existing Expo/FCM setup. The web inbox is updated by
+Realtime and refreshed every five seconds while active, and again on reconnect
+or focus; notifications are delivered after sign-in when the browser was
+closed. Background Web Push and iOS/APNs are not implemented. Validate Realtime
+authorization, replay, and push delivery in a staging environment and on actual
+devices before rollout.
+
 Production project:
 
 ```text

@@ -24,3 +24,5 @@ export * from './api/httpClient';
 export * from './live/LiveClient';
 export * from './live/MockLiveClient';
 export * from './live/WebSocketLiveClient';
+export * from './live/SupabaseLiveClient';
+export * from './live/latestReading';

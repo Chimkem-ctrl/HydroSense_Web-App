@@ -44,7 +44,7 @@ async function postJson(fetcher, url, body) {
 async function sendJobs(admin, jobs, fetcher) {
   if (!jobs.length) return;
   const { data, error } = await admin.from('alerts')
-    .select('id,parameter,value,severity,tanks(name)')
+    .select('id,parameter,value,severity,delayed,created_at,tanks(name)')
     .in('id', [...new Set(jobs.map((job) => job.alert_id))]);
   if (error) {
     console.error('Could not load alerts for push notifications:', error);
@@ -70,8 +70,8 @@ async function sendJob(admin, job, alert, fetcher) {
   try {
     response = await postJson(fetcher, PUSH_URL, [{
       to: job.token,
-      title: alert.severity === 'critical' ? 'Critical water-quality alert' : 'Water-quality alert',
-      body: `${tank}${parameter}${value}`,
+      title: alert.delayed ? 'Delayed water-quality alert' : alert.severity === 'critical' ? 'Critical water-quality alert' : 'Water-quality alert',
+      body: `${tank}${parameter}${value}${alert.delayed ? ` · occurred ${alert.created_at}` : ''}`,
       sound: 'default',
       channelId: 'alerts',
       data: { alertId: job.alert_id },
