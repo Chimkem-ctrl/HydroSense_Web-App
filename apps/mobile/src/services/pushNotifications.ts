@@ -1,4 +1,4 @@
-import Constants from 'expo-constants';
+import Constants, { AppOwnership } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { registerPushDevice, unregisterPushDevice } from './client';
@@ -21,8 +21,15 @@ export class PushPermissionRequiredError extends Error {
   }
 }
 
+export class PushDevelopmentBuildRequiredError extends Error {
+  constructor() {
+    super('Android push notifications require a HydroSense development or production build, not Expo Go.');
+  }
+}
+
 export function getPushErrorMessage(error: unknown): string {
-  if (error instanceof PushSettingsRequiredError || error instanceof PushPermissionRequiredError) return error.message;
+  if (error instanceof PushSettingsRequiredError || error instanceof PushPermissionRequiredError ||
+      error instanceof PushDevelopmentBuildRequiredError) return error.message;
   return 'Push notifications are unavailable. Check your connection and try again.';
 }
 
@@ -32,6 +39,10 @@ export function onPushRegistered(listener: () => void): () => void {
 }
 
 export async function registerAndroidPush(isActive: () => boolean): Promise<void> {
+  // StoreClient also includes development builds; appOwnership specifically identifies Expo Go.
+  if (Constants.appOwnership === AppOwnership.Expo) {
+    throw new PushDevelopmentBuildRequiredError();
+  }
   const currentGeneration = generation;
   const channel = await Notifications.setNotificationChannelAsync('alerts', {
     name: 'Water-quality alerts',

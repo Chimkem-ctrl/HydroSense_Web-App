@@ -7,7 +7,7 @@ import type { LinkingOptions } from '@react-navigation/native';
 import { BottomTabBarHeightCallbackContext, createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { defaultShouldDehydrateMutation, defaultShouldDehydrateQuery, focusManager, onlineManager } from '@tanstack/react-query';
+import { defaultShouldDehydrateMutation, defaultShouldDehydrateQuery, focusManager, onlineManager, useQuery } from '@tanstack/react-query';
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client';
 import * as Notifications from 'expo-notifications';
 import * as SystemUI from 'expo-system-ui';
@@ -34,7 +34,7 @@ import {
   TrendsScreen,
 } from './screens';
 import { LoginScreen, SignUpScreen, PendingApprovalScreen, ForgotPasswordScreen, VerifyEmailScreen } from './authScreens';
-import { useSession } from './state';
+import { useSession, useTankSelection } from './state';
 import { ThemeProvider, uiScale, useTheme } from './theme';
 import { HeaderToolbar } from './components/HeaderToolbar';
 import { AppProviders } from './components/AppProviders';
@@ -43,12 +43,11 @@ import { CriticalAlertModal } from './components/CriticalAlertModal';
 import { BlurTargetContext, TabBarVisibleContext } from './components/ui';
 import { SplashGate } from './splashScreen';
 import { ChatScreen } from './ChatScreen';
-import { api, liveClient } from './services/client';
-import { getPushErrorMessage, onPushRegistered, registerAndroidPush } from './services/pushNotifications';
+import { getAccountProfile, liveClient } from './services/client';
+import { subscribeToAuthorizedTanks } from './services/liveMonitoring';
+import { getPushErrorMessage, onPushRegistered, PushDevelopmentBuildRequiredError, registerAndroidPush } from './services/pushNotifications';
 import { queryClient, queryPersister } from './services/queryClient';
 import { canAccess } from './access';
-import { newerReading } from '@hydrosense/shared';
-import type { Reading } from '@hydrosense/shared';
 import type { ThemeMode } from './themePreference';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -153,35 +152,28 @@ function MobileTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
 
 function LiveSync() {
   const { user } = useSession();
+  const { allTanks } = useTankSelection();
+  const profile = useQuery({
+    queryKey: ['profile', user?.id],
+    queryFn: () => {
+      if (!user) throw new Error('Sign in to load your profile.');
+      return getAccountProfile(user.id);
+    },
+    enabled: Boolean(user),
+  });
   useEffect(() => {
     const client = liveClient;
     if (!user || !client) return undefined;
     client.connect();
-    let active = true;
-    const subscriptions: Array<() => void> = [];
-    api.listTanks().then((tanks) => {
-      if (!active) return;
-      tanks.forEach((tank) => {
-        subscriptions.push(client.subscribe(tank.id, (event) => {
-          if (event.type === 'reading') {
-            queryClient.setQueryData<Reading | null>(['latest-reading', tank.id], (current) => newerReading(current, event.reading));
-            if (event.persisted !== false) {
-              void queryClient.invalidateQueries({ queryKey: ['mobile-trends', tank.id] });
-              void queryClient.invalidateQueries({ queryKey: ['history', tank.id] });
-            }
-            if (event.alertChanged !== false) void queryClient.invalidateQueries({ queryKey: ['alerts'] });
-          } else if (event.type === 'device_status') {
-            void queryClient.invalidateQueries({ queryKey: ['device-statuses'] });
-          }
-        }));
-      });
-    }).catch((error: unknown) => console.error('Could not subscribe to live tank updates.', error));
-    return () => {
-      active = false;
-      subscriptions.forEach((unsubscribe) => unsubscribe());
-      client.disconnect();
-    };
-  }, [user]);
+    return () => client.disconnect();
+  }, [user?.id]);
+  useEffect(() => {
+    if (!user || !liveClient || !profile.data) return undefined;
+    return subscribeToAuthorizedTanks(liveClient, allTanks, profile.data, queryClient);
+  }, [user?.id, allTanks, profile.data]);
+  useEffect(() => {
+    if (profile.isError) console.error('Could not load the profile for live monitoring.', profile.error);
+  }, [profile.isError, profile.error]);
   return null;
 }
 
@@ -234,7 +226,7 @@ function AppNavigation() {
     setPushError('');
     void registerAndroidPush(() => active).catch((error: unknown) => {
       if (active) {
-        console.error('Could not register this device for push notifications.', error);
+        if (!(error instanceof PushDevelopmentBuildRequiredError)) console.error('Could not register this device for push notifications.', error);
         setPushError(getPushErrorMessage(error));
       }
     });
