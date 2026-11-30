@@ -1021,7 +1021,10 @@ describe('themed dashboard routes', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
     if (role === 'operator') expect(screen.queryByRole('region', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
-    else expect(screen.getByRole('link', { name: 'Configure ESP32' })).toHaveAttribute('href', 'http://192.168.4.1');
+    else {
+  fireEvent.click(screen.getByRole('button', { name: 'ESP32 Setup' }));
+  expect(screen.getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
+    }
     expect(screen.queryByLabelText('Tank ID')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Wi-Fi password')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Tanks & System Health' }));
