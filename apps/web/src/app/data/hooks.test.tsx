@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../config', () => ({ DATA_MODE: 'api', tierConfig: { refreshIntervalMs: 5_000 } }));
+vi.mock('../auth/RoleContext', () => ({ useAuth: () => ({ id: 'admin', role: 'admin' }) }));
 vi.mock('../api', () => ({
   api: mocks,
   liveClient: { subscribe: () => () => {} },

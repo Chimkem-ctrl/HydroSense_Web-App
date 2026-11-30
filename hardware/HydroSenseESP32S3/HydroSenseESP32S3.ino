@@ -25,6 +25,8 @@
 
 const char* HYDROSENSE_API_URL =
   "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/ingest/readings";
+const char* LIVE_API_URL =
+  "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/ingest/live";
 const char* HARDWARE_API_KEY =
   "REPLACE_WITH_HARDWARE_API_KEY";
 const char* THRESHOLDS_URL =
@@ -56,7 +58,8 @@ HMUfpIBvFSDJ3gyICh3WZlXi/EjJKSZp4A==
 const float CAL_SLOPE = -5.689;
 const float CAL_INTERCEPT = 21.08;
 const int NUM_PH_SAMPLES = 20;
-const unsigned long REGULAR_READING_INTERVAL_MS = 3UL * 60UL * 60UL * 1000UL;
+const unsigned long SAMPLE_INTERVAL_MS = 15UL * 1000UL;
+const unsigned long REGULAR_READING_INTERVAL_MS = 15UL * 60UL * 1000UL;
 
 // Saved sensor calculation reference:
 // DS18B20 temperature = raw 16-bit register / 16.0.
@@ -258,7 +261,7 @@ void loop() {
     lastThresholdRefresh = now;
     refreshThresholds();
   }
-  if (firstSample || now - lastSample >= 30000) {
+  if (firstSample || now - lastSample >= SAMPLE_INTERVAL_MS) {
     firstSample = false;
     lastSample = now;
     sampleAndStore();
@@ -827,11 +830,11 @@ bool thresholdViolated(int index, float value) {
          (limits[index].hasMax && value > limits[index].max);
 }
 
-bool postReading(const String& body) {
+bool postReading(const String& body, bool liveSample) {
   WiFiClientSecure client;
   client.setCACert(API_ROOT_CA);
   HTTPClient http;
-  if (!http.begin(client, HYDROSENSE_API_URL)) {
+  if (!http.begin(client, liveSample ? LIVE_API_URL : HYDROSENSE_API_URL)) {
     Serial.println("Could not initialize reading API connection.");
     return false;
   }
@@ -853,7 +856,7 @@ bool postStoredRecord(const String& path, bool historical, unsigned long pending
     Serial.printf("Cannot open SD record %s\n", path.c_str());
     return false;
   }
-  StaticJsonDocument<768> record;
+  StaticJsonDocument<1024> record;
   DeserializationError error = deserializeJson(record, file);
   file.close();
   if (error || !record["deviceId"].is<const char*>() ||
@@ -866,7 +869,7 @@ bool postStoredRecord(const String& path, bool historical, unsigned long pending
   record["pendingSyncCount"] = pending > 0 ? pending - 1 : 0;
   String body;
   serializeJson(record, body);
-  if (!postReading(body)) return false;
+  if (!postReading(body, record["scheduled"].is<bool>())) return false;
   String sentPath = path;
   sentPath[10] = 's';
   if (!SD.rename(path, sentPath)) {
@@ -896,9 +899,6 @@ void sampleAndStore() {
   }
   unsigned long now = millis();
   bool regular = lastRegular == 0 || now - lastRegular >= REGULAR_READING_INTERVAL_MS;
-  bool alert = thresholdsReady && (thresholdViolated(0, currentTemp) ||
-    thresholdViolated(1, currentDO_mgL) || thresholdViolated(2, currentPH));
-  if (!regular && !alert) return;
   char id[37], timestamp[21];
   uint32_t a = esp_random(), b = esp_random(), c = esp_random(), d = esp_random();
   snprintf(id, sizeof(id), "%08lx-%04lx-4%03lx-%04lx-%04lx%08lx",
@@ -911,7 +911,7 @@ void sampleAndStore() {
     gmtime_r(&observed, &utc);
     strftime(timestamp, sizeof(timestamp), "%Y-%m-%dT%H:%M:%SZ", &utc);
   }
-  StaticJsonDocument<768> record;
+  StaticJsonDocument<1024> record;
   record["sourceId"] = id;
   record["deviceId"] = savedDeviceId;
   if (timed) record["recordedAt"] = timestamp;
@@ -923,6 +923,28 @@ void sampleAndStore() {
   record["doProbeTemperature"] = currentDO_temp;
   record["wifiRssi"] = WiFi.RSSI();
   record["powerSource"] = "grid";
+  record["scheduled"] = regular;
+  if (thresholdsReady) {
+    JsonObject snapshot = record.createNestedObject("thresholds");
+    const char* names[] = { "temperature", "do", "ph" };
+    for (int i = 0; i < 3; ++i) {
+      JsonObject limit = snapshot.createNestedObject(names[i]);
+      if (limits[i].hasMin) limit["min"] = limits[i].min;
+      else limit["min"] = nullptr;
+      if (limits[i].hasMax) limit["max"] = limits[i].max;
+      else limit["max"] = nullptr;
+    }
+  }
+  if (WiFi.status() == WL_CONNECTED && timed) {
+    record["historical"] = false;
+    String body;
+    serializeJson(record, body);
+    if (postReading(body, true)) {
+      if (regular) lastRegular = now;
+      return;
+    }
+    record.remove("historical");
+  }
   auto uploadWithoutStorage = [&]() {
     if (WiFi.status() != WL_CONNECTED || !timed) {
       Serial.println("Reading not saved or uploaded: SD unavailable, and Wi-Fi or time is unavailable.");
@@ -932,7 +954,7 @@ void sampleAndStore() {
     record["historical"] = false;
     String body;
     serializeJson(record, body);
-    if (postReading(body)) {
+    if (postReading(body, true)) {
       if (regular) lastRegular = now;
       Serial.println("Live reading uploaded without SD storage.");
     } else {
@@ -995,7 +1017,7 @@ void sampleAndStore() {
   }
   if (regular) lastRegular = now;
   Serial.printf("Saved %s reading to SD: %s\n", timed ? "timed" : "time unknown", path.c_str());
-  if ((alert || regular) && thresholdsReady && timed &&
+  if (thresholdsReady && timed &&
       WiFi.status() == WL_CONNECTED && time(nullptr) >= 1700000000) {
     String oldest;
     unsigned long count;

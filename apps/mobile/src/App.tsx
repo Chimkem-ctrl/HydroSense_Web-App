@@ -47,6 +47,8 @@ import { api, liveClient } from './services/client';
 import { getPushErrorMessage, onPushRegistered, registerAndroidPush } from './services/pushNotifications';
 import { queryClient, queryPersister } from './services/queryClient';
 import { canAccess } from './access';
+import { newerReading } from '@hydrosense/shared';
+import type { Reading } from '@hydrosense/shared';
 import type { ThemeMode } from './themePreference';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -162,11 +164,13 @@ function LiveSync() {
       tanks.forEach((tank) => {
         subscriptions.push(client.subscribe(tank.id, (event) => {
           if (event.type === 'reading') {
-            queryClient.setQueryData(['latest-reading', tank.id], event.reading);
-            void queryClient.invalidateQueries({ queryKey: ['mobile-trends', tank.id] });
-            void queryClient.invalidateQueries({ queryKey: ['history', tank.id] });
-            void queryClient.invalidateQueries({ queryKey: ['alerts'] });
-          } else {
+            queryClient.setQueryData<Reading | null>(['latest-reading', tank.id], (current) => newerReading(current, event.reading));
+            if (event.persisted !== false) {
+              void queryClient.invalidateQueries({ queryKey: ['mobile-trends', tank.id] });
+              void queryClient.invalidateQueries({ queryKey: ['history', tank.id] });
+            }
+            if (event.alertChanged !== false) void queryClient.invalidateQueries({ queryKey: ['alerts'] });
+          } else if (event.type === 'device_status') {
             void queryClient.invalidateQueries({ queryKey: ['device-statuses'] });
           }
         }));

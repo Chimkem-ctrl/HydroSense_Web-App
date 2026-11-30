@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { DeviceStatus, Reading, Tank } from '@hydrosense/shared';
-import { api, liveClient } from '../api';
+import { hatcheryId, newerReading, shareLatestReading } from '@hydrosense/shared';
+import { api, liveClient, notificationsApi } from '../api';
 import { DATA_MODE, tierConfig } from '../config';
 import { useAuth } from '../auth/RoleContext';
 import { authService } from '../../services/authService';
@@ -29,12 +30,14 @@ export function useLatestReading(tankId: string) {
     queryFn: () => api.getLatestReading(tankId),
     enabled: Boolean(tankId),
     refetchInterval: DATA_MODE === 'api' ? 30_000 : tierConfig.refreshIntervalMs,
+    structuralSharing: shareLatestReading,
   });
   useEffect(() => {
     if (!tankId) return undefined;
     return liveClient.subscribe(tankId, (event) => {
       if (event.type === 'reading') {
-        queryClient.setQueryData<Reading | null>(['latest-reading', tankId], event.reading);
+        queryClient.setQueryData<Reading | null>(['latest-reading', tankId], (current) => newerReading(current, event.reading));
+        if (event.alertChanged) void queryClient.invalidateQueries({ queryKey: ['alerts'] });
       }
     });
   }, [queryClient, tankId]);
@@ -43,6 +46,8 @@ export function useLatestReading(tankId: string) {
 
 export function useDeviceStatuses() {
   const queryClient = useQueryClient();
+  const user = useAuth();
+  const site = useProfileSite(user?.role !== 'admin');
   const tanks = useTanks();
   const query = useQuery({
     queryKey: ['device-status'],
@@ -51,7 +56,16 @@ export function useDeviceStatuses() {
   });
   useEffect(() => {
     if (!tanks.data?.length) return undefined;
-    const subscriptions = tanks.data.map((tank) => liveClient.subscribe(tank.id, (event) => {
+    const subscribedTanks = user?.role === 'admin' ? tanks.data : tanks.data.filter((tank) =>
+      Boolean(site.data?.trim()) && hatcheryId(tank.site) === hatcheryId(site.data ?? ''));
+    const subscriptions = subscribedTanks.map((tank) => liveClient.subscribe(tank.id, (event) => {
+      if (event.type === 'reading' && event.alertChanged) {
+        void queryClient.invalidateQueries({ queryKey: ['alerts'] });
+        void queryClient.invalidateQueries({ queryKey: ['alert-notifications'] });
+      } else if (event.type === 'alert_notification') {
+        void queryClient.invalidateQueries({ queryKey: ['alerts'] });
+        void queryClient.invalidateQueries({ queryKey: ['alert-notifications'] });
+      }
       if (event.type !== 'device_status') return;
       queryClient.setQueryData<DeviceStatus[]>(['device-status'], (current = []) => [
         ...current.filter((status) => status.deviceId !== event.status.deviceId),
@@ -59,8 +73,27 @@ export function useDeviceStatuses() {
       ]);
     }));
     return () => subscriptions.forEach((unsubscribe) => unsubscribe());
-  }, [queryClient, tanks.data]);
+  }, [queryClient, tanks.data, user?.role, site.data]);
   return query;
+}
+
+export function useAlertNotifications() {
+  const user = useAuth();
+  const queryClient = useQueryClient();
+  useEffect(() => liveClient.subscribeConnection((state) => {
+    if (state === 'connected') void queryClient.invalidateQueries({ queryKey: ['alert-notifications', user?.id] });
+  }), [queryClient, user?.id]);
+  return useQuery({
+    queryKey: ['alert-notifications', user?.id],
+    queryFn: () => {
+      if (!notificationsApi) throw new Error('Alert notifications are unavailable.');
+      return notificationsApi.listAlertNotifications();
+    },
+    enabled: Boolean(user && notificationsApi),
+    refetchInterval: 5_000,
+    refetchOnWindowFocus: 'always',
+    refetchOnReconnect: 'always',
+  });
 }
 
 export function useOpenAlerts(tankId?: string) {

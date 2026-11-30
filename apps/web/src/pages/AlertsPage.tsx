@@ -126,6 +126,11 @@ export default function AlertsPage() {
       setSeverity('all');
       setPeriod('all');
     }
+    if (location.state?.showResolvedAlerts === true) {
+      setTab('resolved');
+      setSeverity('all');
+      setPeriod('all');
+    }
   }, [location.key, location.state]);
 
   useEffect(() => {
@@ -225,7 +230,7 @@ export default function AlertsPage() {
                       <td>{parameter === 'pH' ? `${alert.value} pH` : '—'}</td>
                       <td>{parameter === 'DO' ? `${alert.value} mg/L` : '—'}</td>
                       <td>{parameter === 'Temperature' ? `${alert.value} °C` : '—'}</td>
-                      <td><StatusBadge level={alert.severity === 'critical' ? 'critical' : 'warning'} label={alert.severity} /></td>
+                      <td><StatusBadge level={alert.severity === 'critical' ? 'critical' : 'warning'} label={alert.severity} />{alert.delayed && ' Delayed'}</td>
                       <td>{alert.acknowledgedBy ?? '—'}</td>
                       <td>{alert.note ?? '—'}</td>
                       <td><button type="button" className="button" onClick={() => { setSelected(alert); setNote(''); setFormError(''); setResolveDialog(false); }}>View</button></td>

@@ -75,5 +75,8 @@ function isLiveEvent(value: unknown): value is LiveEvent {
       'doMgL' in reading && typeof reading.doMgL === 'number' &&
       'ph' in reading && typeof reading.ph === 'number';
   }
+  if (event.type === 'alert_notification') {
+    return typeof event.tankId === 'string' && typeof event.emittedAt === 'string' && Number.isFinite(Date.parse(event.emittedAt));
+  }
   return event.type === 'device_status' && 'status' in event;
 }

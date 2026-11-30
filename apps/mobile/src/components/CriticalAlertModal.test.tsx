@@ -7,12 +7,13 @@ const state = vi.hoisted(() => ({
   loading: false,
   error: null as Error | null,
   mutate: vi.fn(),
+  severity: 'critical' as 'critical' | 'warning',
 }));
 
 vi.mock('react-native', () => ({ Pressable: 'Pressable', Text: 'Text', View: 'View' }));
 vi.mock('lucide-react-native', () => ({ AlertTriangle: 'AlertTriangle' }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: [{ id: 'alert', tankId: 'tank-uuid', status: 'open', severity: 'critical', parameter: 'ph', value: 3, createdAt: '2026-11-29T00:00:00Z' }] }),
+  useQuery: () => ({ data: [{ id: 'alert', tankId: 'tank-uuid', status: 'open', severity: state.severity, parameter: 'ph', value: 3, createdAt: '2026-11-29T00:00:00Z' }] }),
   useMutation: () => ({ mutate: state.mutate, isPending: false, isError: false }),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
@@ -35,6 +36,7 @@ beforeEach(() => {
   state.tanks = [{ id: 'tank-uuid', name: 'Tank 01' }];
   state.loading = false;
   state.error = null;
+  state.severity = 'critical';
   state.mutate.mockClear();
 });
 
@@ -54,5 +56,13 @@ describe('critical alert banner', () => {
     expect(elements(CriticalAlertModal()).some((node) => Array.isArray(node.props.children) && node.props.children.includes('Unknown tank'))).toBe(true);
     state.error = new Error('Network error');
     expect(elements(CriticalAlertModal()).some((node) => Array.isArray(node.props.children) && node.props.children.includes('Tank unavailable'))).toBe(true);
+  });
+
+  it('also presents warnings for acknowledgement', () => {
+    state.severity = 'warning';
+    const acknowledge = elements(CriticalAlertModal()).find((node) => node.props.accessibilityLabel === 'Acknowledge warning alert');
+    expect(acknowledge).toBeDefined();
+    (acknowledge?.props.onPress as () => void)();
+    expect(state.mutate).toHaveBeenCalledWith('alert');
   });
 });

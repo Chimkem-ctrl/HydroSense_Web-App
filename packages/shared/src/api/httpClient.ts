@@ -1,4 +1,4 @@
-import type { ActivityLog, AdvisoryRuleSettings, AlertItem, CalibrationLog, DashboardUser, ManualEntry, Reading, Tank, Threshold, ValidationRow, ValidationTolerance } from '../types';
+import type { ActivityLog, AdvisoryRuleSettings, AlertItem, AlertNotification, CalibrationLog, DashboardUser, ManualEntry, Reading, Tank, Threshold, ValidationRow, ValidationTolerance } from '../types';
 import type { AcknowledgeAlertInput, CreateCalibrationInput, HardwareDevice, HydroSenseApi, ReadingQuery, SaveReportInput } from './types';
 import { formatTankName } from '../format';
 
@@ -75,6 +75,8 @@ export class HttpApiClient implements HydroSenseApi {
   getLatestReading(tankId: string) { return this.request<Reading | null>(`/v1/tanks/${encodeURIComponent(tankId)}/readings/latest`); }
   listDeviceStatuses() { return this.requestList<import('../types').DeviceStatus>('/v1/devices/status'); }
   listAlerts(tankId?: string) { return this.requestList<AlertItem>(`/v1/alerts${tankId ? `?tank_id=${encodeURIComponent(tankId)}` : ''}`); }
+  listAlertNotifications() { return this.requestList<AlertNotification>('/v1/alert-notifications'); }
+  markAlertNotificationRead(id: string) { return this.request<void>(`/v1/alert-notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }); }
   listAlertResponses(alertId: string) { return this.requestList<import('../types').AlertResponse>(`/v1/alerts/${encodeURIComponent(alertId)}/responses`); }
   acknowledgeAlert(alertId: string, input: AcknowledgeAlertInput) {
     return this.request<AlertItem>(`/v1/alerts/${encodeURIComponent(alertId)}/acknowledge`, { method: 'POST', body: JSON.stringify(input) });

@@ -457,7 +457,7 @@ export function AlertsScreen({ navigation }: Props<'Alerts'>) {
             </Pressable>
           </View>
         </View>
-        <Text style={{ color: statusColor, fontWeight: '700' }}>{alert.severity === 'critical' ? 'Critical' : 'Warning'}</Text>
+        <Text style={{ color: statusColor, fontWeight: '700' }}>{alert.severity === 'critical' ? 'Critical' : 'Warning'}{alert.delayed ? ' · Delayed' : ''}</Text>
         <Text style={{ color: colors.ink, lineHeight: 20 }}><Text style={{ color: colors.muted }}>Tank: </Text>{tanks.find((tank) => tank.id === alert.tankId)?.name ?? 'Unknown tank'}</Text>
         <Text style={{ color: colors.ink, lineHeight: 20 }}><Text style={{ color: colors.muted }}>Value: </Text>{alert.value}{'  '}<Text style={{ color: colors.muted }}>Threshold: </Text>{alert.threshold}</Text>
         <Text style={{ color: colors.muted, lineHeight: 20 }}>{formatManilaDateTime(alert.createdAt)} PHT</Text>

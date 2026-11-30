@@ -1,5 +1,6 @@
 import {
   HttpApiClient,
+  SupabaseLiveClient,
   WebSocketLiveClient,
   changeSupabasePassword,
   validatePasswordChange,
@@ -260,7 +261,8 @@ export async function removeAccount(id: string): Promise<void> {
 }
 
 export const api = new HttpApiClient(API_BASE_URL, () => accessToken, API_KEY, handleUnauthorized);
-export const liveClient: LiveClient | null = wsUrl ? new WebSocketLiveClient(wsUrl) : null;
+export const liveClient: LiveClient | null = wsUrl ? new WebSocketLiveClient(wsUrl)
+  : supabaseUrl && API_KEY ? new SupabaseLiveClient(supabaseUrl, API_KEY, () => accessToken) : null;
 
 export function getConfiguredThreshold(thresholds: Threshold[], parameter: MeasuredParameter): Threshold {
   const matches = thresholds.filter((item) => item.parameter === parameter);

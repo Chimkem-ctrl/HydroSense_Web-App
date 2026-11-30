@@ -38,12 +38,14 @@ module. Use a FAT-formatted card and check the SD module's supply and logic
 voltage requirements; do not assume every module is 5 V compatible. Switch
 power off before changing connections.
 
-The firmware checks sensors about every 30 seconds, stores valid regular
-readings every three hours, and also stores out-of-threshold checks. An alert
-reading is attempted immediately when online. Thresholds are fetched from the
-backend and cached in flash; before the first successful fetch, readings are
-stored but held from upload. Thresholds can be up to five minutes old during
-normal operation and remain stale throughout an outage.
+The firmware attempts to transmit valid sensor checks every 15 seconds. The
+backend broadcasts current samples without storing ordinary intermediate
+samples, saves scheduled readings approximately every 15 minutes, and stores
+each threshold violation immediately. A new alert or severity escalation queues
+notifications. Thresholds are fetched from the backend and cached in flash;
+they can be up to five minutes old during normal operation and remain stale
+throughout an outage. Buffered samples without a valid cached threshold
+snapshot cannot be evaluated on replay and remain pending.
 
 If SD storage is unavailable or a write fails, a valid regular or alert reading
 is sent directly to Supabase when Wi-Fi and the clock are available. No SD
@@ -65,10 +67,11 @@ card the pending count is unknown, not zero.
 If Wi-Fi is unavailable at startup, a provisioned device keeps recording and
 reconnects instead of entering the setup hotspot. An external backup supply
 must power the ESP32, sensors, and SD module during an electrical outage.
-Once online, timestamped records are replayed as historical data, without
-creating new alerts or push notifications for old conditions; current alert checks are sent
-separately. Each reading has an ID so retrying an accepted upload does not
-insert it twice. Records stay on the card after upload.
+Once online, timestamped records are replayed as historical data. Violations
+are recorded as delayed alerts; the web inbox and eligible Android push
+notifications identify them as delayed. Current samples are sent separately. Each reading has an ID so
+retrying an accepted upload does not insert it twice. Records stay on the card
+after upload.
 
 The device has no battery-backed clock. Until NTP synchronizes after boot,
 readings are stored with an unknown time and are not uploaded or automatically
@@ -84,10 +87,11 @@ storage is unavailable, readings cannot be buffered. An incomplete
 the card is repaired. An SD card cannot guarantee integrity during sudden
 power loss; use a stable backup supply and test your module.
 
-Apply the replay database migration and deploy the API before uploading this
-firmware. Test an offline period, reconnect, inspect pending and uploaded files,
-and verify timestamps and current alerts in HydroSense. Sensor checks may be
-delayed by network operations.
+Apply the live-monitoring migration and deploy the API before uploading this
+firmware. Configure Supabase private Realtime and the web and mobile clients.
+Test an offline period, reconnect, inspect pending and uploaded files, and verify
+timestamps and alerts in HydroSense. Sensor checks and delivery may be delayed
+by network operations; offline alerts cannot be delivered until reconnection.
 
 ### Android push alerts
 
