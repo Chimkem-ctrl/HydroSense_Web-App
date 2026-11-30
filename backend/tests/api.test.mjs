@@ -593,6 +593,36 @@ test('approved-user role changes exclude admins and pending accounts', async () 
   assert.equal((await setup('operator').request('/v1/admin/users/member/role', 'PUT', { role: 'manager' })).status, 403);
 });
 
+test('rejects new salinity and ammonia measurements without removing historical records or advisories', async () => {
+  const app = setup();
+  app.tables.manual_entries.push({ tank_id: 'tank', type: 'refractometer_salinity', value: 30, timestamp: '2026-01-01T00:00:00Z' });
+  app.tables.activity_logs.push({ tank_id: 'tank', kind: 'OPERATION', type: 'Manual water quality check', manual_readings: { ammonia: 0.1 }, occurred_at: '2026-01-01T00:00:00Z' });
+  for (const type of ['refractometer_salinity', 'ammonia_test_kit']) {
+    const response = await app.request('/v1/manual-entries', 'POST', { tankId: 'tank', type, value: 1 });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /no longer accepted/);
+  }
+  for (const manualReadings of [{ salinity: 0 }, { ammonia: 0 }]) {
+    const response = await app.request('/v1/activity-logs', 'POST', { tankId: 'tank', kind: 'OPERATION', type: 'Manual water quality check', manualReadings });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /no longer accepted/);
+  }
+  for (const field of ['salinity', 'ammonia']) {
+    const response = await app.ingest({ deviceId: 'node', temperature: 28, doMgL: 5, ph: 7, [field]: 0 });
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /no longer accepted/);
+  }
+  assert.equal(app.tables.manual_entries.length, 1);
+  assert.equal(app.tables.activity_logs.length, 1);
+  assert.equal(app.tables.readings.length, 0);
+  assert.equal((await (await app.request('/v1/manual-entries?tank_id=tank')).json())[0].value, 30);
+  assert.equal((await (await app.request('/v1/activity-logs?tank_id=tank')).json())[0].manualReadings.ammonia, 0.1);
+  assert.equal((await app.request('/v1/settings/advisory-rules')).status, 200);
+  assert.equal((await app.request('/v1/activity-logs', 'POST', { tankId: 'tank', kind: 'OPERATION', type: 'Manual water quality check', manualReadings: { ph: 7 } })).status, 201);
+  assert.equal((await app.ingest({ deviceId: 'node', temperature: 28, doMgL: 5, ph: 7 })).status, 201);
+  assert.equal('salinity_ppm' in app.tables.readings[0], false);
+});
+
 test('operational routes use database timestamps and include hatchery-wide activity', async () => {
   const app = setup();
   await app.request('/v1/manual-entries', 'POST', { tankId: 'tank', type: 'rain_event', enteredBy: 'Jane' });

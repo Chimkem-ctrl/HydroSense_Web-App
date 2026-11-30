@@ -4,9 +4,7 @@ import { Dialog } from 'react-native-paper';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import * as FileSystem from 'expo-file-system/legacy';
-import * as Sharing from 'expo-sharing';
-import { fromByteArray } from 'base64-js';
+import { exportCsv } from './services/csvExport';
 import { formatManilaDateTime, getManilaDateString, hatcheryId, tankInHatchery, toCsv, validatePasswordChange } from '@hydrosense/shared';
 import type { Role } from '@hydrosense/shared';
 import { Camera, Check, ClipboardList, Droplets, Eye, EyeOff, FileDown, ListFilter, MapPin, Search, Trash2, UserRound, Users, X } from 'lucide-react-native';
@@ -497,12 +495,8 @@ export function AuditLogsScreen() {
     setExporting(true);
     try {
       if (!user || !canAccess(user.role, 'canExport')) throw new Error('You do not have permission to export audit logs.');
-      if (!FileSystem.documentDirectory || !(await Sharing.isAvailableAsync())) throw new Error('File sharing is not available on this device.');
       const csv = toCsv([['Time (PHT)', 'User', 'Action', 'Detail'], ...filtered.map((log) => [formatManilaDateTime(log.timestamp), log.user, log.action, log.detail])]);
-      const encoded = encodeURIComponent(csv).replace(/%([0-9A-F]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
-      const uri = `${FileSystem.documentDirectory}hydrosense-audit-logs-${Date.now()}.csv`;
-      await FileSystem.writeAsStringAsync(uri, fromByteArray(Uint8Array.from(encoded, (character) => character.charCodeAt(0))), { encoding: FileSystem.EncodingType.Base64 });
-      await Sharing.shareAsync(uri, { mimeType: 'text/csv', dialogTitle: 'Share audit logs' });
+      await exportCsv(csv, `hydrosense-audit-logs-${Date.now()}.csv`, 'Share audit logs');
     } catch (error) {
       Alert.alert('Export failed', error instanceof Error ? error.message : 'Could not share audit logs.');
     } finally {

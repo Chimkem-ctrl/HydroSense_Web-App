@@ -4,7 +4,7 @@
     "slug": "hydrosense-mobile",
     "icon": "./assets/app-icon.png",
     "scheme": "hydrosense",
-    "version": "1.0.0",
+    "version": "0.7.1",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "backgroundColor": "#eaf3ff",
@@ -20,6 +20,7 @@
     ],
     "android": {
       "package": "com.hydrosense.mobile",
+      "versionCode": 2,
       "googleServicesFile": "./google-services.json",
       "softwareKeyboardLayoutMode": "resize",
       "permissions": [

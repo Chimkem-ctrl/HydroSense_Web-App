@@ -714,9 +714,13 @@
   body { margin: 0 !important; background: white !important; }
   body:has(.dash-report-preview) { page: report; }
   body:has(.dash-report-preview) .glass-shell .sidebar,
+  body:has(.dash-report-preview) .glass-shell .web-alert-banner,
+  body:has(.dash-report-preview) .critical-modal-backdrop,
   body:has(.dash-report-preview) .glass-shell .page-controls,
   body:has(.dash-report-preview) .dash-reports > :not(.dash-report-preview),
   body:has(.trends-screen) .glass-shell .sidebar,
+  body:has(.trends-screen) .glass-shell .web-alert-banner,
+  body:has(.trends-screen) .critical-modal-backdrop,
   body:has(.trends-screen) .glass-shell .page-controls { display: none !important; }
   body:has(.dash-report-preview) .glass-shell,
   body:has(.dash-report-preview) .main-area,

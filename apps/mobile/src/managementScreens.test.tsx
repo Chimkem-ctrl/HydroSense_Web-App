@@ -17,7 +17,7 @@ vi.mock('react', async (importOriginal) => ({
   },
 }));
 vi.mock('react-native', () => ({
-  ActivityIndicator: 'ActivityIndicator', Alert: { alert: vi.fn() }, Image: 'Image', Linking: { openURL: state.openURL },
+  ActivityIndicator: 'ActivityIndicator', Alert: { alert: vi.fn() }, Platform: { OS: 'ios' }, Image: 'Image', Linking: { openURL: state.openURL },
   Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',
   StyleSheet: { create: (styles: unknown) => styles }, useWindowDimensions: () => ({ height: 600 }),
 }));

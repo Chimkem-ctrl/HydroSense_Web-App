@@ -60,7 +60,7 @@ The CSS variables are in `apps/web/src/design-system/tokens.css`, with Tailwind 
 
 ### Advisory context
 
-Opening a salinity or ammonia advisory shows its existing rule and inputs, plus separate seven-day context: available temperature and, for ammonia, pH readings, and tank-specific or hatchery-wide activity logs. The trend summary shows first and last values and the observed range; sampling is normally every three hours, but missing samples are not estimated. Reading history is subject to the tier's retention and analytics settings. Manual salinity and ammonia entries are identified as manual results, not sensor readings.
+Opening a salinity or ammonia advisory shows its existing rule and inputs, plus separate seven-day context: available temperature and, for ammonia, pH readings, and tank-specific or hatchery-wide activity logs. The trend summary shows first and last values and the observed range; sampling is normally every three hours, but missing samples are not estimated. Reading history is subject to the tier's retention and analytics settings. Historical manual salinity and ammonia entries remain available, but new measurements are no longer accepted.
 
 The context does **not** change the advisory level or claim that a listed event caused it. In mock mode, the existing rules may consider older water events and use a preset feeding-load input rather than deriving it from the displayed logs. These rules are demonstration logic, not a validated assessment of hatchery risk.
 

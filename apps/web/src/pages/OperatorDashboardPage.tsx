@@ -520,7 +520,6 @@ export default function OperatorDashboardPage() {
           ['DO', log.manualReadings?.dissolvedOxygen, 'mg/L'],
           ['Temperature', log.manualReadings?.temperature, '°C'],
           ['pH', log.manualReadings?.ph, ''],
-          ['Salinity', log.manualReadings?.salinity, 'ppt'],
         ].flatMap(([label, value, unit]) => value === undefined ? [] : [`${label}: ${value}${unit ? ` ${unit}` : ''}`]).join('; '),
         log.impact ?? '',
         log.notes,

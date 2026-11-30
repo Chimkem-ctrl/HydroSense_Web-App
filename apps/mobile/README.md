@@ -59,6 +59,10 @@ The hatchery selector combines locations reported by the tank API with Sagay
 and Benoni. Activity records show the selected tank and hatchery-wide events
 for its hatchery; without a selected tank, hatchery-wide events remain visible
 for the selected hatchery. Administrators can share filtered records as CSV.
+On Android, CSV exports also offer **Save to folder** to save directly with a
+HydroSense filename. Choose a writable folder; Android may restrict selecting
+the Downloads root, in which case choose a subfolder. Sharing through another
+app may still cause that app to rename its copy.
 
 The default is API mode, using the deployed Supabase API and publishable key
 also configured in the web app. Mobile sign-in and account requests use the
