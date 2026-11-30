@@ -9,7 +9,7 @@
 #include <DallasTemperature.h>
 #include <ModbusMaster.h>
 #include <SPI.h>
-#include <SD.h>
+#include <SdFat.h>
 #include <time.h>
 
 #define ONE_WIRE_BUS 4
@@ -55,8 +55,8 @@ HMUfpIBvFSDJ3gyICh3WZlXi/EjJKSZp4A==
 -----END CERTIFICATE-----
 )EOF";
 
-const float CAL_SLOPE = -5.689;
-const float CAL_INTERCEPT = 21.08;
+const float CAL_SLOPE = -6.1702;
+const float CAL_INTERCEPT = 22.2794;
 const int NUM_PH_SAMPLES = 20;
 const unsigned long SAMPLE_INTERVAL_MS = 15UL * 1000UL;
 const unsigned long REGULAR_READING_INTERVAL_MS = 15UL * 60UL * 1000UL;
@@ -120,6 +120,7 @@ ModbusMaster* modbusDO = nullptr;
 HardwareSerial SerialDO(1);
 ModbusDiagnosticStream doStream(SerialDO);
 Preferences preferences;
+SdFs storage;
 WebServer provisionServer(80);
 WebServer commandServer(8080);
 DNSServer dnsServer;
@@ -166,7 +167,7 @@ void refreshThresholds();
 void sampleAndStore();
 void replayOne();
 bool findOldestRecord(char state, String& path, unsigned long& count);
-uint64_t highestStoredSequence();
+bool highestStoredSequence(uint64_t& highest);
 bool hardwareApiPost(const char* url, const String& body, String& response);
 void connectSavedWiFi();
 void loadDeviceId();
@@ -210,6 +211,7 @@ void setup() {
   SerialDO.begin(4800, SERIAL_8N1, DO_RX_PIN, DO_TX_PIN);
   modbusDO = new ModbusMaster();
   modbusDO->begin(DO_SLAVE_ID, doStream);
+  modbusDO->idle([]() { delay(1); });
   Serial.printf("DO Modbus: RX GPIO %d, TX GPIO %d, address %d, 4800 baud 8N1\n",
                 DO_RX_PIN, DO_TX_PIN, DO_SLAVE_ID);
 
@@ -707,8 +709,8 @@ void refreshThresholds() {
 
 bool recoverTempRecord() {
   const char* temporary = "/readings/temp.json";
-  if (!SD.exists(temporary)) return true;
-  File file = SD.open(temporary, FILE_READ);
+  if (!storage.exists(temporary)) return true;
+  FsFile file = storage.open(temporary, O_RDONLY);
   if (!file) return false;
   StaticJsonDocument<768> record;
   DeserializationError error = deserializeJson(record, file);
@@ -722,7 +724,7 @@ bool recoverTempRecord() {
   uint64_t sequence = strtoull(seq, &end, 16);
   if (!end || *end != '\0') return false;
   String path = recordPath(record["recordedAt"].isNull() ? 'u' : 'p', sequence);
-  if (SD.exists(path) || !SD.rename(temporary, path)) {
+  if (storage.exists(path) || !storage.rename(temporary, path)) {
     Serial.println("Cannot recover SD temporary record; new writes paused.");
     return false;
   }
@@ -732,13 +734,19 @@ bool recoverTempRecord() {
 
 void initStorage() {
   lastMountAttempt = millis();
-  SPI.begin(SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN);
-  if (!SD.begin(SD_CS_PIN) || SD.cardType() == CARD_NONE) {
+  storage.end();
+  if (!SPI.begin(SD_SCK_PIN, SD_MISO_PIN, SD_MOSI_PIN, SD_CS_PIN)) {
     sdReady = false;
-    Serial.println("SD mount failed; readings cannot be stored. Check card, wiring and power.");
+    Serial.println("SD SPI initialization failed; readings cannot be stored.");
     return;
   }
-  if ((!SD.exists("/readings") && !SD.mkdir("/readings")) || !recoverTempRecord()) {
+  if (!storage.begin(SdSpiConfig(SD_CS_PIN, SHARED_SPI | USER_SPI_BEGIN, SD_SCK_MHZ(4), &SPI))) {
+    sdReady = false;
+    Serial.println("SD mount failed; readings cannot be stored.");
+    storage.initErrorPrint(&Serial);
+    return;
+  }
+  if ((!storage.exists("/readings") && !storage.mkdir("/readings")) || !recoverTempRecord()) {
     sdReady = false;
     Serial.println("SD storage initialization failed; readings cannot be stored.");
     return;
@@ -750,27 +758,42 @@ void initStorage() {
   }
   nextSequence = preferences.getULong64("sequence", 0);
   preferences.end();
-  uint64_t cardSequence = highestStoredSequence();
+  uint64_t cardSequence;
+  if (!highestStoredSequence(cardSequence)) {
+    sdReady = false;
+    Serial.println("Cannot inspect SD record sequences; new writes paused.");
+    return;
+  }
   if (cardSequence > nextSequence) nextSequence = cardSequence;
   sdReady = true;
-  Serial.printf("SD card ready: %llu MB\n", SD.cardSize() / (1024 * 1024));
+  uint64_t sizeBytes = static_cast<uint64_t>(storage.card()->sectorCount()) * 512;
+  Serial.printf("SD card ready: %llu MB, ", sizeBytes / (1024 * 1024));
+  storage.printFatType(&Serial);
+  Serial.println();
 }
 
 bool findOldestRecord(char state, String& path, unsigned long& count) {
-  File directory = SD.open("/readings");
-  if (!directory || !directory.isDirectory()) {
+  FsFile directory = storage.open("/readings");
+  if (!directory || !directory.isDir()) {
     Serial.println("Cannot read SD recordings directory.");
     return false;
   }
   uint64_t oldest = UINT64_MAX;
   count = 0;
   path = "";
-  File entry = directory.openNextFile();
-  while (entry) {
-    String name = entry.name();
+  FsFile entry;
+  while (entry.openNext(&directory, O_RDONLY)) {
+    char filename[256];
+    if (!entry.getName(filename, sizeof(filename))) {
+      Serial.println("Cannot read SD record name.");
+      entry.close();
+      directory.close();
+      return false;
+    }
+    String name = filename;
     int slash = name.lastIndexOf('/');
     if (slash >= 0) name = name.substring(slash + 1);
-    if (!entry.isDirectory() && name.length() == 22 && name.endsWith(".json") &&
+    if (!entry.isDir() && name.length() == 22 && name.endsWith(".json") &&
         (name[0] == 'p' || name[0] == 'u' || name[0] == 's')) {
       String number = name.substring(1, 17);
       char* end = nullptr;
@@ -784,22 +807,38 @@ bool findOldestRecord(char state, String& path, unsigned long& count) {
       }
     }
     entry.close();
-    entry = directory.openNextFile();
+    delay(1);
   }
-  directory.close();
+  bool readError = directory.getError();
+  bool closed = directory.close();
+  if (readError || !closed) {
+    Serial.println("Cannot finish reading SD recordings directory.");
+    return false;
+  }
   return true;
 }
 
-uint64_t highestStoredSequence() {
-  File directory = SD.open("/readings");
-  if (!directory || !directory.isDirectory()) return 0;
-  uint64_t highest = 0;
-  File entry = directory.openNextFile();
-  while (entry) {
-    String name = entry.name();
+bool highestStoredSequence(uint64_t& highest) {
+  FsFile directory = storage.open("/readings");
+  if (!directory || !directory.isDir()) {
+    Serial.println("Cannot open SD recordings directory for sequence recovery.");
+    storage.errorPrint(&Serial);
+    return false;
+  }
+  highest = 0;
+  FsFile entry;
+  while (entry.openNext(&directory, O_RDONLY)) {
+    char filename[256];
+    if (!entry.getName(filename, sizeof(filename))) {
+      Serial.println("Cannot read SD record name.");
+      entry.close();
+      directory.close();
+      return false;
+    }
+    String name = filename;
     int slash = name.lastIndexOf('/');
     if (slash >= 0) name = name.substring(slash + 1);
-    if (!entry.isDirectory() && name.length() == 22 && name.endsWith(".json") &&
+    if (!entry.isDir() && name.length() == 22 && name.endsWith(".json") &&
         (name[0] == 'p' || name[0] == 'u' || name[0] == 's')) {
       String number = name.substring(1, 17);
       char* end = nullptr;
@@ -807,14 +846,27 @@ uint64_t highestStoredSequence() {
       if (end && *end == '\0' && sequence > highest) highest = sequence;
     }
     entry.close();
-    entry = directory.openNextFile();
+    delay(1);
   }
-  directory.close();
-  return highest;
+  bool readError = directory.getError();
+  bool closed = directory.close();
+  if (readError || !closed) {
+    Serial.printf("SD sequence directory read/close failed (read error: %d, close: %d).\n", readError, closed);
+    storage.errorPrint(&Serial);
+    return false;
+  }
+  return true;
 }
 
 bool reserveSdSpace() {
-  while (SD.totalBytes() - SD.usedBytes() < 65536) {
+  while (true) {
+    int32_t freeClusters = storage.vol()->freeClusterCount();
+    if (freeClusters < 0) {
+      Serial.println("Cannot determine free SD space.");
+      return false;
+    }
+    uint64_t freeBytes = static_cast<uint64_t>(freeClusters) * storage.vol()->bytesPerCluster();
+    if (freeBytes >= 65536) return true;
     String oldest;
     unsigned long count;
     if (!findOldestRecord('*', oldest, count) || oldest.isEmpty()) {
@@ -822,12 +874,11 @@ bool reserveSdSpace() {
       return false;
     }
     Serial.printf("SD full: deleting oldest record %s, possibly unsent.\n", oldest.c_str());
-    if (!SD.remove(oldest)) {
+    if (!storage.remove(oldest)) {
       Serial.println("Failed to delete oldest SD record.");
       return false;
     }
   }
-  return true;
 }
 
 bool thresholdViolated(int index, float value) {
@@ -856,7 +907,7 @@ bool postReading(const String& body, bool liveSample) {
 }
 
 bool postStoredRecord(const String& path, bool historical, unsigned long pending) {
-  File file = SD.open(path, FILE_READ);
+  FsFile file = storage.open(path, O_RDONLY);
   if (!file) {
     Serial.printf("Cannot open SD record %s\n", path.c_str());
     return false;
@@ -877,7 +928,7 @@ bool postStoredRecord(const String& path, bool historical, unsigned long pending
   if (!postReading(body, record["scheduled"].is<bool>())) return false;
   String sentPath = path;
   sentPath[10] = 's';
-  if (!SD.rename(path, sentPath)) {
+  if (!storage.rename(path, sentPath)) {
     Serial.println("Reading accepted but SD acknowledgement failed; it will be retried idempotently.");
     return false;
   }
@@ -985,8 +1036,8 @@ void sampleAndStore() {
     return;
   }
   nextSequence = sequence;
-  if (SD.exists(recordPath('p', sequence)) || SD.exists(recordPath('s', sequence)) ||
-      SD.exists(recordPath('u', sequence))) {
+  if (storage.exists(recordPath('p', sequence)) || storage.exists(recordPath('s', sequence)) ||
+      storage.exists(recordPath('u', sequence))) {
     Serial.println("SD record sequence collision.");
     uploadWithoutStorage();
     return;
@@ -995,13 +1046,13 @@ void sampleAndStore() {
   snprintf(seq, sizeof(seq), "%016llx", sequence);
   record["sequence"] = seq;
   const char* temporary = "/readings/temp.json";
-  if (SD.exists(temporary)) {
+  if (storage.exists(temporary)) {
     Serial.println("SD temporary record requires recovery; new record not saved.");
     sdReady = false;
     uploadWithoutStorage();
     return;
   }
-  File file = SD.open(temporary, FILE_WRITE);
+  FsFile file = storage.open(temporary, O_WRONLY | O_CREAT | O_EXCL);
   if (!file) {
     Serial.println("Cannot create SD record.");
     sdReady = false;
@@ -1010,11 +1061,11 @@ void sampleAndStore() {
   }
   size_t expected = measureJson(record);
   size_t written = serializeJson(record, file);
-  file.flush();
+  bool synced = file.sync();
   bool writeError = file.getWriteError();
-  file.close();
+  bool closed = file.close();
   String path = recordPath(timed ? 'p' : 'u', sequence);
-  if (written != expected || writeError || !SD.rename(temporary, path)) {
+  if (written != expected || !synced || writeError || !closed || !storage.rename(temporary, path)) {
     Serial.println("SD write incomplete; new records paused for recovery.");
     sdReady = false;
     uploadWithoutStorage();
