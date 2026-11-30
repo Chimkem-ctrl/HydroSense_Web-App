@@ -161,14 +161,18 @@ export default function ProfilePage() {
           </>}
         </section>
 
-        <section id="alerts" className="card profile-preferences" aria-labelledby="alerts-title">
-          <div className="profile-panel-heading"><h2 id="alerts-title">Alert Notifications</h2></div>
-          <div className="profile-alert-row">
-            <p className="small muted">Push alerts are available in the Android app when notifications are enabled.</p>
-          </div>
-        </section>
+        <div className="profile-settings">
+          <section id="alerts" className="card glass profile-preferences" aria-labelledby="alerts-title">
+            <div className="profile-panel-heading"><h2 id="alerts-title">Alert Notifications</h2></div>
+            <div className="profile-alert-row">
+              <p className="small muted">Push alerts are available in the Android app when notifications are enabled.</p>
+            </div>
+          </section>
 
-        <AppearancePanel />
+          <AppearancePanel />
+        </div>
+
+        {user && role !== 'operator' && <Esp32Setup deviceId={scopedTanks.find((tank) => tank.id === tankId)?.deviceId} />}
 
         <section id="device-maintenance" className="card profile-preferences" aria-labelledby="device-maintenance-title">
           <div className="profile-panel-heading"><h2 id="device-maintenance-title">Device Maintenance</h2></div>
@@ -187,7 +191,6 @@ export default function ProfilePage() {
           </div>
           </div>
         </section>
-        {user && role !== 'operator' && <Esp32Setup deviceId={scopedTanks.find((tank) => tank.id === tankId)?.deviceId} />}
       </div>
       {passwordOpen && <div className="dialog-backdrop profile-password-backdrop" role="presentation" onMouseDown={(event) => {
         if (event.target === event.currentTarget) closePasswordDialog();
