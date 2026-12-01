@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Save } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatManilaDateTime, formatMeasuredParameterLabel, getManilaDateString, isValidManilaDateRange } from '@hydrosense/shared';
-import type { CalibrationLog } from '@hydrosense/shared';
+import type { CalibrationLog, DeviceCommandType } from '@hydrosense/shared';
 import { api } from '../app/api';
 import { useRole } from '../app/auth/RoleContext';
 import { useSelectedTank } from '../app/tank/TankContext';
@@ -17,6 +17,77 @@ const maintenanceItems = [
   'Verify device clock and data transmission status',
   'Review the latest manual reference measurement',
 ];
+
+const commandLabels: Record<DeviceCommandType, string> = {
+  do_calibrate_zero: 'Zero calibration',
+  do_calibrate_100: '100% calibration',
+  do_salinity: 'Salinity',
+};
+
+function DoSensorControl({ tankId }: { tankId: string }) {
+  const queryClient = useQueryClient();
+  const [salinity, setSalinity] = useState('0');
+  const [error, setError] = useState('');
+  const query = useQuery({
+    queryKey: ['device-commands', tankId],
+    queryFn: () => api.listDeviceCommands(tankId),
+    enabled: Boolean(tankId),
+    refetchInterval: (current) => {
+      const latest = current.state.data?.[0];
+      return latest && (latest.status === 'pending' || latest.status === 'sent') ? 2000 : false;
+    },
+  });
+  const send = useMutation({
+    mutationFn: (command: { type: DeviceCommandType; value?: number }) => api.sendDeviceCommand({ tankId, ...command }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['device-commands', tankId] }),
+  });
+  const latest = query.data?.[0];
+  const open = latest && (latest.status === 'pending' || latest.status === 'sent') &&
+    Date.now() - Date.parse(latest.createdAt) < 2 * 60 * 1000;
+  const busy = send.isPending || Boolean(open);
+
+  function run(type: DeviceCommandType, value?: number) {
+    if (!window.confirm(`Send "${commandLabels[type]}${value !== undefined ? ` ${value} PPM` : ''}" to the DO sensor?`)) return;
+    setError('');
+    send.mutate({ type, value });
+  }
+
+  function submitSalinity() {
+    const ppm = Number(salinity);
+    if (!salinity.trim() || !Number.isInteger(ppm) || ppm < 0 || ppm > 65535) {
+      setError('Salinity must be a whole number from 0 to 65535 PPM.');
+      return;
+    }
+    run('do_salinity', ppm);
+  }
+
+  return (
+    <section className="card stack dash-card dash-do-control">
+      <header className="dash-card-header">
+        <h2 className="card-title">DO Sensor Control</h2>
+        <p className="small muted dash-subtitle">Commands are delivered through the cloud and run on the device within a few seconds.</p>
+      </header>
+      {error && <p className="state-error" role="alert">{error}</p>}
+      {send.isError && <ErrorState error={send.error} />}
+      <div className="dash-do-actions">
+        <button type="button" className="button button-soft-action" disabled={!tankId || busy} onClick={() => run('do_calibrate_zero')}>Zero calibration</button>
+        <button type="button" className="button button-soft-action" disabled={!tankId || busy} onClick={() => run('do_calibrate_100')}>100% calibration</button>
+        <div className="dash-do-salinity">
+          <label className="field">Salinity (PPM)<input type="number" min={0} max={65535} step={1} value={salinity} onChange={(event) => setSalinity(event.target.value)} /></label>
+          <button type="button" className="button button-soft-action" disabled={!tankId || busy} onClick={submitSalinity}>Set salinity</button>
+        </div>
+      </div>
+      <div className="dash-do-status" role="status">
+        {query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : !latest ? <p className="small muted">No commands sent yet.</p> : (
+          <p className="small">
+            {commandLabels[latest.type]}{latest.value !== null ? ` (${latest.value} PPM)` : ''}: <strong>{latest.status}</strong>
+            {latest.message ? ` — ${latest.message}` : ''} · {formatManilaDateTime(latest.createdAt)} by {latest.requestedBy}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
 
 export default function CalibrationPage() {
   const { tankId } = useSelectedTank();
@@ -154,6 +225,7 @@ export default function CalibrationPage() {
               <p className="small muted dash-stat-caption">{soonestDueDate ? `Next due ${soonestDueDate}` : 'No pending calibration schedules'}</p>
             </div>
           </section>
+          <DoSensorControl tankId={tankId} />
           <div className="dash-after-grid stack">
             <ThresholdsPanel readOnly />
           </div>

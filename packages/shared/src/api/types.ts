@@ -8,6 +8,8 @@ import type {
   CalibrationLog,
   DashboardUser,
   DateRange,
+  DeviceCommand,
+  DeviceCommandType,
   DeviceStatus,
   ManualEntry,
   MeasuredParameter,
@@ -70,6 +72,8 @@ export interface HydroSenseApi {
   listCalibrationLogs(tankId?: string): Promise<CalibrationLog[]>;
   createCalibrationLog(log: CreateCalibrationInput): Promise<CalibrationLog>;
   completeCalibrationLog(id: string, changedBy: string): Promise<CalibrationLog>;
+  listDeviceCommands(tankId: string): Promise<DeviceCommand[]>;
+  sendDeviceCommand(command: { tankId: string; type: DeviceCommandType; value?: number }): Promise<DeviceCommand>;
   listValidationRows(tankId?: string): Promise<ValidationRow[]>;
   getValidationTolerances(): Promise<ValidationTolerance>;
   updateValidationTolerances(tolerances: ValidationTolerance, changedBy: string): Promise<ValidationTolerance>;

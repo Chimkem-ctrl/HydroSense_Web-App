@@ -221,7 +221,8 @@ Deno.serve(async (request) => {
       });
     }
 
-    if ((action === "/v1/ingest/readings" || action === "/v1/ingest/live" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds") && request.method === "POST") {
+    if ((action === "/v1/ingest/readings" || action === "/v1/ingest/live" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds" ||
+        action === "/v1/hardware/commands" || action === "/v1/hardware/commands/result") && request.method === "POST") {
       const hardwareKey = Deno.env.get("HARDWARE_INGEST_API_KEY");
       const suppliedKey = request.headers.get("x-hardware-api-key");
       if (!hardwareKey || !suppliedKey || !await secureEqual(suppliedKey, hardwareKey)) {
@@ -265,6 +266,34 @@ Deno.serve(async (request) => {
           const { data, error } = await admin.from("thresholds").select("parameter,min_value,max_value");
           if (error) return serverError(error);
           return json({ thresholds: data });
+        }
+        if (action === "/v1/hardware/commands") {
+          const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+          await admin.from("device_commands").update({ status: "expired", completed_at: new Date().toISOString() })
+            .eq("device_id", deviceId).in("status", ["pending", "sent"]).lt("created_at", cutoff);
+          const { data: next, error } = await admin.from("device_commands").select("id")
+            .eq("device_id", deviceId).eq("status", "pending")
+            .order("created_at", { ascending: true }).limit(1).maybeSingle();
+          if (error) return serverError(error);
+          if (!next) return json({ command: null });
+          const { data: claimed, error: claimError } = await admin.from("device_commands")
+            .update({ status: "sent", sent_at: new Date().toISOString() })
+            .eq("id", next.id).eq("status", "pending").select("id,type,value").maybeSingle();
+          if (claimError) return serverError(claimError);
+          return json({ command: claimed ? { id: claimed.id, type: claimed.type, value: claimed.value } : null });
+        }
+        if (action === "/v1/hardware/commands/result") {
+          const commandId = String(reading.commandId ?? "");
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(commandId) || typeof reading.success !== "boolean") {
+            return json({ error: "commandId and success are required." }, 400);
+          }
+          const message = typeof reading.message === "string" ? reading.message.slice(0, 200) : null;
+          const { data, error } = await admin.from("device_commands")
+            .update({ status: reading.success ? "done" : "failed", message, completed_at: new Date().toISOString() })
+            .eq("id", commandId).eq("device_id", deviceId).eq("status", "sent").select("id").maybeSingle();
+          if (error) return serverError(error);
+          if (!data) return json({ error: "Command not found or not awaiting a result." }, 404);
+          return json({ accepted: true });
         }
       }
       const numericValue = (value: unknown) =>
@@ -1131,6 +1160,44 @@ Deno.serve(async (request) => {
       }).select().single();
       if (error) return json({ error: error.message }, 400);
       return json({ id: data.id, tankId: data.tank_id, parameter: data.parameter, standard: data.standard, before: data.before_value, after: data.after_value, date: data.date, user: data.user_name, nextDue: data.next_due }, 201);
+    }
+
+    if (action === "/v1/device-commands" && ["GET", "POST"].includes(request.method)) {
+      if (!["manager", "admin"].includes(profile.role)) return json({ error: "Forbidden." }, 403);
+      const mapCommand = (row: Record<string, unknown>) => ({
+        id: row.id, tankId: row.tank_id, type: row.type, value: row.value, status: row.status,
+        message: row.message ?? null, requestedBy: row.requested_by, createdAt: row.created_at,
+        completedAt: row.completed_at ?? null,
+      });
+      const tankId = request.method === "GET" ? url.searchParams.get("tank_id") : null;
+      if (request.method === "GET") {
+        if (!tankId) return json({ error: "tank_id is required." }, 400);
+        const { data, error } = await admin.from("device_commands").select("*")
+          .eq("tank_id", tankId).order("created_at", { ascending: false }).limit(20);
+        if (error) return serverError(error);
+        return json(data?.map(mapCommand));
+      }
+      const body = await readJson(request);
+      const types = ["do_calibrate_zero", "do_calibrate_100", "do_salinity"];
+      if (!isText(body.tankId, 200) || !types.includes(body.type) ||
+          (body.type === "do_salinity" && (!isNumber(body.value) || !Number.isInteger(body.value) || body.value < 0 || body.value > 65535))) {
+        return json({ error: "Provide a valid tank and command." }, 400);
+      }
+      const { data: tank, error: tankError } = await admin.from("tanks").select("id,site,device_id").eq("id", body.tankId).maybeSingle();
+      if (tankError) return serverError(tankError);
+      if (!tank) return json({ error: "Tank not found." }, 404);
+      if (profile.role !== "admin" && !siteVariants(profile.site).includes(tank.site)) return json({ error: "Forbidden." }, 403);
+      const { data: open, error: openError } = await admin.from("device_commands").select("id")
+        .eq("device_id", tank.device_id).in("status", ["pending", "sent"])
+        .gte("created_at", new Date(Date.now() - 2 * 60 * 1000).toISOString()).limit(1);
+      if (openError) return serverError(openError);
+      if (open?.length) return json({ error: "A command is already waiting for this device." }, 409);
+      const { data, error } = await admin.from("device_commands").insert({
+        tank_id: tank.id, device_id: tank.device_id, type: body.type,
+        value: body.type === "do_salinity" ? body.value : null, requested_by: actor,
+      }).select().single();
+      if (error) return serverError(error);
+      return json(mapCommand(data), 201);
     }
 
     const calibrationComplete = action.match(/^\/v1\/calibrations\/([^/]+)\/complete$/);

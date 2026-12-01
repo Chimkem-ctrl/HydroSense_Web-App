@@ -24,7 +24,20 @@ The DO sensor (RS-LDO-N01) is configured with:
 
 ---
 
-## API Endpoints
+## Remote Commands (no IP address needed)
+
+The device polls the cloud API every 5 seconds (`POST /v1/hardware/commands`) and runs any queued DO command, then reports the outcome (`POST /v1/hardware/commands/result`). Queue commands as a manager/admin with `Authorization: Bearer <token>`:
+
+```
+POST /v1/device-commands
+{ "tankId": "<tank uuid>", "type": "do_calibrate_zero" | "do_calibrate_100" | "do_salinity", "value": 35 }
+
+GET /v1/device-commands?tank_id=<tank uuid>   # status: pending -> sent -> done | failed | expired
+```
+
+`value` (0-65535 PPM) is required only for `do_salinity`. Commands not completed within 2 minutes expire, and only one open command per device is allowed. Apply migration `20261201000000_device_commands.sql` first. The local HTTP endpoints below still work as a same-network fallback.
+
+## API Endpoints (local fallback)
 
 The command server listens on **http://{ESP_IP}:8080** and provides the following endpoints:
 

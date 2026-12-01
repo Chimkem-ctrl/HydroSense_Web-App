@@ -43,6 +43,7 @@
   grid-template-areas:
     "heading heading"
     "top top"
+    "docontrol docontrol"
     "checklist status"
     "checklist thresholds";
   align-items: start;
@@ -76,6 +77,13 @@
 .glass-screen .dash-calibration-due { min-width: 0; align-content: start; }
 .glass-screen .dash-after-grid { grid-area: thresholds; min-width: 0; }
 .glass-screen .dash-calibration-checklist { grid-area: checklist; }
+.glass-screen .dash-do-control { grid-area: docontrol; min-width: 0; }
+.glass-screen .dash-do-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); }
+.glass-screen .dash-do-actions .button { white-space: nowrap; }
+.glass-screen .dash-do-salinity { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin-left: auto; }
+.glass-screen .dash-do-salinity .field { width: 9rem; }
+.glass-screen .dash-do-salinity .field input { width: 100%; min-width: 0; }
+.glass-screen .dash-do-status { min-width: 0; overflow-wrap: anywhere; }
 .glass-screen .dash-calibration-fields {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: end;
@@ -618,6 +626,7 @@
     grid-template-areas:
       "heading"
       "top"
+      "docontrol"
       "status"
       "thresholds"
       "checklist";

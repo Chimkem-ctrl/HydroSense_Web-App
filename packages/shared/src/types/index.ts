@@ -146,6 +146,20 @@ export interface CalibrationLog {
   completedBy?: string | null;
 }
 
+export type DeviceCommandType = 'do_calibrate_zero' | 'do_calibrate_100' | 'do_salinity';
+
+export interface DeviceCommand {
+  id: string;
+  tankId: string;
+  type: DeviceCommandType;
+  value: number | null;
+  status: 'pending' | 'sent' | 'done' | 'failed' | 'expired';
+  message: string | null;
+  requestedBy: string;
+  createdAt: string;
+  completedAt: string | null;
+}
+
 export interface ValidationRow {
   tankId?: string | null;
   parameter: string;

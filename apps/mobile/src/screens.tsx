@@ -51,7 +51,7 @@ import {
   validateAcknowledgeNote,
   validateActivityLog,
 } from '@hydrosense/shared';
-import type { ActivityLog, ActivityLogKind, AlertItem, CalibrationLog, MeasuredParameter, Reading, ReportModel, ReportSection, Tank, Threshold, TrendParameter } from '@hydrosense/shared';
+import type { ActivityLog, ActivityLogKind, AlertItem, CalibrationLog, DeviceCommandType, MeasuredParameter, Reading, ReportModel, ReportSection, Tank, Threshold, TrendParameter } from '@hydrosense/shared';
 import type { MainTabParamList, RootStackParamList } from './navigation';
 import { api, getAccountProfile, getConfiguredThreshold, listConfiguredThresholds } from './services/client';
 import { canAccess } from './access';
@@ -950,6 +950,67 @@ export function ActivityLogsScreen() {
   </Page>;
 }
 
+const deviceCommandLabels: Record<DeviceCommandType, string> = {
+  do_calibrate_zero: 'Zero calibration',
+  do_calibrate_100: '100% calibration',
+  do_salinity: 'Salinity',
+};
+
+function DoSensorControlCard({ tankId }: { tankId: string }) {
+  const { colors } = useTheme();
+  const queryClient = useQueryClient();
+  const [salinity, setSalinity] = useState('0');
+  const [error, setError] = useState('');
+  const query = useQuery({
+    queryKey: ['device-commands', tankId],
+    queryFn: () => api.listDeviceCommands(tankId),
+    enabled: Boolean(tankId),
+    refetchInterval: (current) => {
+      const latest = current.state.data?.[0];
+      return latest && (latest.status === 'pending' || latest.status === 'sent') ? 2000 : false;
+    },
+  });
+  const send = useMutation({
+    mutationFn: (command: { type: DeviceCommandType; value?: number }) => api.sendDeviceCommand({ tankId, ...command }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['device-commands', tankId] }),
+  });
+  const latest = query.data?.[0];
+  const open = latest && (latest.status === 'pending' || latest.status === 'sent') &&
+    Date.now() - Date.parse(latest.createdAt) < 2 * 60 * 1000;
+  const busy = send.isPending || Boolean(open);
+
+  function run(type: DeviceCommandType, value?: number) {
+    Alert.alert('Send command', `Send "${deviceCommandLabels[type]}${value !== undefined ? ` ${value} PPM` : ''}" to the DO sensor?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Send', onPress: () => { setError(''); send.mutate({ type, value }); } },
+    ]);
+  }
+
+  function submitSalinity() {
+    const ppm = Number(salinity);
+    if (!salinity.trim() || !Number.isInteger(ppm) || ppm < 0 || ppm > 65535) {
+      setError('Salinity must be a whole number from 0 to 65535 PPM.');
+      return;
+    }
+    run('do_salinity', ppm);
+  }
+
+  return <Card title="DO Sensor Control">
+    <Text style={{ color: colors.muted }}>Commands are delivered through the cloud and run on the device within a few seconds.</Text>
+    <Button label="Zero calibration" secondary disabled={!tankId || busy} onPress={() => run('do_calibrate_zero')} />
+    <Button label="100% calibration" secondary disabled={!tankId || busy} onPress={() => run('do_calibrate_100')} />
+    <Field label="Salinity (PPM)" value={salinity} onChangeText={setSalinity} keyboardType="numeric" />
+    <Button label="Set salinity" secondary disabled={!tankId || busy} onPress={submitSalinity} />
+    {error && <Text style={{ color: colors.critical }}>{error}</Text>}
+    {send.isError && <Text style={{ color: colors.critical }}>{send.error.message}</Text>}
+    {query.isError ? <StateMessage message="Could not load command status." /> : !latest ? <Text style={{ color: colors.muted }}>No commands sent yet.</Text> : (
+      <Text style={{ color: colors.ink }}>
+        {deviceCommandLabels[latest.type]}{latest.value !== null ? ` (${latest.value} PPM)` : ''}: {latest.status}{latest.message ? ` — ${latest.message}` : ''}
+      </Text>
+    )}
+  </Card>;
+}
+
 export function CalibrationAndMaintenanceScreen() {
   const { colors } = useTheme();
   const { tankId } = useTankSelection();
@@ -1028,6 +1089,7 @@ export function CalibrationAndMaintenanceScreen() {
         })}
       </Card>
     )}
+    {canCalibrate && <DoSensorControlCard tankId={tankId} />}
     <Card title="Measurement Thresholds">
       <Text style={{ color: colors.muted }}>Reference values only. Use Log calibration to record sensor calibration.</Text>
       {thresholdsQuery.isLoading ? <StateMessage message="Loading thresholds…" loading /> : thresholdsQuery.isError ? <><StateMessage message="Could not load thresholds." /><Button label="Retry" secondary onPress={() => void thresholdsQuery.refetch()} /></> : (['temperature', 'do', 'ph'] as const).map((param) => {
