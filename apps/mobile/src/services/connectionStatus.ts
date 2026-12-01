@@ -7,6 +7,6 @@ export function getConnectionLabel(
   now: number,
 ): 'Live' | 'Offline' {
   const readingIsRecent = latestReadingTimestamp !== undefined &&
-    now - new Date(latestReadingTimestamp).getTime() <= 15 * 60 * 1000;
+    now - new Date(latestReadingTimestamp).getTime() <= 75 * 60 * 1000;
   return online !== false && (connection === 'connected' || readingIsRecent) ? 'Live' : 'Offline';
 }

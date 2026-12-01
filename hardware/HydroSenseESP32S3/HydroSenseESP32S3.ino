@@ -28,11 +28,15 @@ const char* HYDROSENSE_API_URL =
 const char* LIVE_API_URL =
   "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/ingest/live";
 const char* HARDWARE_API_KEY =
-  "REPLACE_WITH_HARDWARE_API_KEY";
+  "hydrosense_hardware_2026_fixed_7f3d2a91";
 const char* THRESHOLDS_URL =
   "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/thresholds";
 const char* HEARTBEAT_URL =
   "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/heartbeat";
+const char* COMMANDS_URL =
+  "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/commands";
+const char* COMMAND_RESULT_URL =
+  "https://iafooterjwbihuzwakoc.supabase.co/functions/v1/api/v1/hardware/commands/result";
 const char* API_ROOT_CA = R"EOF(
 -----BEGIN CERTIFICATE-----
 MIIDdTCCAl2gAwIBAgILBAAAAAABFUtaw5QwDQYJKoZIhvcNAQEFBQAwVzELMAkGA1UEBhMC
@@ -59,7 +63,7 @@ const float CAL_SLOPE = -6.1702;
 const float CAL_INTERCEPT = 22.2794;
 const int NUM_PH_SAMPLES = 20;
 const unsigned long SAMPLE_INTERVAL_MS = 15UL * 1000UL;
-const unsigned long REGULAR_READING_INTERVAL_MS = 15UL * 60UL * 1000UL;
+const unsigned long REGULAR_READING_INTERVAL_MS = 60UL * 60UL * 1000UL;
 
 // Saved sensor calculation reference:
 // DS18B20 temperature = raw 16-bit register / 16.0.
@@ -147,6 +151,7 @@ unsigned long lastRegular = 0;
 unsigned long lastSync = 0;
 unsigned long lastThresholdRefresh = 0;
 unsigned long lastHeartbeat = 0;
+unsigned long lastCommandPoll = 0;
 unsigned long lastMountAttempt = 0;
 bool firstSample = true;
 struct Threshold {
@@ -256,6 +261,11 @@ void loop() {
     String body, response;
     serializeJson(heartbeat, body);
     if (hardwareApiPost(HEARTBEAT_URL, body, response)) Serial.println("Device heartbeat accepted.");
+  }
+  if (WiFi.status() == WL_CONNECTED && time(nullptr) >= 1700000000 &&
+      now - lastCommandPoll >= 5000) {
+    lastCommandPoll = now;
+    pollRemoteCommand();
   }
   if (WiFi.status() == WL_CONNECTED && time(nullptr) >= 1700000000 &&
       (!thresholdsReady || !thresholdsRefreshed || now - lastThresholdRefresh >= 300000) &&
@@ -531,15 +541,19 @@ void readPH() {
   }
 }
 
+uint8_t lastModbusResult = 0;
+
 bool writeModbusReg16(uint16_t address, uint16_t value) {
   if (!modbusDO) {
     Serial.println("DO sensor is not initialized");
+    lastModbusResult = 0xFF;
     return false;
   }
   while (SerialDO.available() > 0) SerialDO.read();
   delay(50);
   doStream.startTransaction();
   uint8_t result = modbusDO->writeSingleRegister(address, value);
+  lastModbusResult = result;
   if (result == modbusDO->ku8MBSuccess) {
     Serial.printf("Modbus write to 0x%04X: 0x%04X (success)\n", address, value);
     return true;
@@ -683,6 +697,58 @@ void loadThresholds() {
   } else {
     Serial.println("No valid cached thresholds; recordings will wait for threshold synchronization.");
   }
+}
+
+void pollRemoteCommand() {
+  StaticJsonDocument<128> request;
+  request["deviceId"] = savedDeviceId;
+  String body, response;
+  serializeJson(request, body);
+  if (!hardwareApiPost(COMMANDS_URL, body, response)) return;
+
+  StaticJsonDocument<384> reply;
+  if (deserializeJson(reply, response) || reply["command"].isNull()) return;
+  const char* id = reply["command"]["id"];
+  const char* type = reply["command"]["type"];
+  if (!id || !type) return;
+
+  bool ok = false;
+  char failure[64];
+  snprintf(failure, sizeof(failure), "Unknown command");
+  const char* message = failure;
+  if (strcmp(type, "do_calibrate_zero") == 0) {
+    ok = calibrateDOZero();
+    if (ok) message = "Zero-point calibration initiated";
+    else snprintf(failure, sizeof(failure), "Zero calibration failed (Modbus 0x%02X)", lastModbusResult);
+  } else if (strcmp(type, "do_calibrate_100") == 0) {
+    ok = calibrateDO100();
+    if (ok) message = "100% saturation calibration initiated";
+    else snprintf(failure, sizeof(failure), "100%% calibration failed (Modbus 0x%02X)", lastModbusResult);
+  } else if (strcmp(type, "do_salinity") == 0) {
+    long ppm = reply["command"]["value"] | -1L;
+    if (ppm >= 0 && ppm <= 65535) {
+      ok = setSalinity((uint16_t)ppm);
+      if (ok) message = "Salinity updated";
+      else snprintf(failure, sizeof(failure), "Salinity update failed (Modbus 0x%02X)", lastModbusResult);
+    } else {
+      snprintf(failure, sizeof(failure), "Invalid salinity value");
+    }
+  }
+  Serial.printf("Remote command %s: %s\n", type, message);
+
+  StaticJsonDocument<384> result;
+  result["deviceId"] = savedDeviceId;
+  result["commandId"] = id;
+  result["success"] = ok;
+  result["message"] = message;
+  String resultBody, resultResponse;
+  serializeJson(result, resultBody);
+  bool reported = false;
+  for (int attempt = 0; attempt < 3 && !reported; attempt++) {
+    reported = hardwareApiPost(COMMAND_RESULT_URL, resultBody, resultResponse);
+    if (!reported) delay(1000);
+  }
+  if (!reported) Serial.println("Could not report remote command result.");
 }
 
 void refreshThresholds() {
