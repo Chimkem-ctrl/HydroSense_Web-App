@@ -423,9 +423,7 @@ describe('themed dashboard routes', () => {
     vi.spyOn(authService, 'getProfileSite').mockRejectedValue(new Error('Site lookup failed'));
     window.history.replaceState({}, '', '/profile');
     render(<App />);
-    const maintenance = await screen.findByRole('region', { name: 'Device Maintenance' });
-    expect(await within(maintenance).findByText('Site lookup failed', {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Profile' })).getByText('Site lookup failed')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Profile' })).findByText('Site lookup failed', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it.each(['operator', 'manager', 'admin'] as const)('exposes the %s role on the shell and sidebar', async (role) => {
@@ -841,7 +839,6 @@ describe('themed dashboard routes', () => {
     const dialog = screen.getByRole('dialog', { name: 'Change Password' });
     expect(within(dialog).queryByText(/Are you sure you want to change your password/)).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Enter your current password and choose a new one/)).not.toBeInTheDocument();
-    expect(dialog.closest('#device-maintenance')).toBeNull();
     for (const label of ['Current password', 'New password', 'Confirm new password']) {
       const input = within(dialog).getByLabelText(label);
       expect(input).toHaveAttribute('type', 'password');
@@ -903,14 +900,13 @@ describe('themed dashboard routes', () => {
     window.history.replaceState({}, '', '/profile');
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
-    await screen.findByLabelText('Tank');
     const profileDetails = container.querySelector('.profile-group-main .profile-details')!;
     const phone = within(profileDetails as HTMLElement).getByText('Phone').parentElement!;
     expect(phone).toHaveClass('profile-contact');
     expect(phone.nextElementSibling).toHaveClass('profile-contact');
     expect(phone.nextElementSibling).toHaveTextContent('Email');
     expect(Array.from(container.querySelector('.profile-layout')!.children).map((child) => child.id || 'profile-settings'))
-      .toEqual(['profile', 'profile-settings', ...(role === 'operator' ? [] : ['esp32-setup']), 'device-maintenance']);
+      .toEqual(['profile', 'profile-settings', ...(role === 'operator' ? [] : ['esp32-setup'])]);
     const settings = container.querySelector('.profile-layout > .profile-settings')!;
     expect(settings).not.toHaveClass('card');
     expect(settings.children).toHaveLength(2);
@@ -923,14 +919,15 @@ describe('themed dashboard routes', () => {
       expect(setup).toHaveClass('esp32-setup');
       const steps = within(setup).getAllByRole('listitem');
       expect(steps).toHaveLength(3);
-      expect(within(steps[1]).getByText(/Hardware ID:/)).toHaveTextContent('HS-001');
+      expect(await within(steps[1]).findByText(/HS-001/)).toBeInTheDocument();
       expect(within(steps[1]).getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
       expect(within(steps[2]).getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
       expect(setup.querySelector('.esp32-setup-panel')).not.toBeInTheDocument();
     }
-    for (const name of ['Profile', 'Alert Notifications', 'Appearance', 'Device Maintenance']) {
+    for (const name of ['Profile', 'Alert Notifications', 'Appearance']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('region', { name: 'Device Maintenance' })).not.toBeInTheDocument();
     expect(screen.getByText('Push alerts are available in the Android app when notifications are enabled.')).toBeInTheDocument();
     expect(screen.queryByText('Email alerts')).not.toBeInTheDocument();
     expect(screen.queryByText(/valid for sms/i)).not.toBeInTheDocument();
@@ -940,11 +937,7 @@ describe('themed dashboard routes', () => {
     expect(screen.getByRole('button', { name: 'Change password' }).closest('.profile-group')).toHaveAttribute('aria-labelledby', 'profile-details-title');
     expect(screen.queryByText('Select a hatchery to view its Tank 01 device.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign out other devices' })).not.toBeInTheDocument();
-    if (role === 'operator') {
-      expect(screen.getByRole('button', { name: 'Request calibration' })).toBeDisabled();
-    } else {
-      expect(screen.queryByRole('button', { name: 'Request calibration' })).not.toBeInTheDocument();
-    }
+    expect(screen.queryByRole('button', { name: 'Request calibration' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request reboot' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reboot device' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request a change' })).not.toBeInTheDocument();
@@ -956,15 +949,6 @@ describe('themed dashboard routes', () => {
     expect(within(appearance).getByRole('radio', { name: 'Dark' })).not.toHaveAccessibleDescription();
     expect(within(appearance).queryByText(/background/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Coming soon:/)).not.toBeInTheDocument();
-    const maintenance = screen.getByRole('region', { name: 'Device Maintenance' });
-    expect(within(maintenance).queryByRole('combobox', { name: 'Hatchery' })).not.toBeInTheDocument();
-    const tankSelect = await within(maintenance).findByLabelText('Tank');
-    fireEvent.click(tankSelect);
-    fireEvent.click(screen.getByRole('option', { name: 'Tank 01' }));
-    expect(tankSelect).toHaveTextContent('Tank 01');
-    expect(within(maintenance).queryByText('tank-one-id')).not.toBeInTheDocument();
-    expect(within(maintenance).queryByText('HS-001')).not.toBeInTheDocument();
-    expect(within(maintenance).queryByText(/reboot action/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Active Sessions')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: /Light/ }));
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
@@ -997,33 +981,6 @@ describe('themed dashboard routes', () => {
     render(<App />);
     await screen.findByRole('region', { name: 'Alert Notifications' });
     expect(screen.queryByText(/valid for sms/i)).not.toBeInTheDocument();
-  });
-
-  it('offers backend tanks for the selected hatchery in maintenance', async () => {
-    signInAs('admin');
-    vi.spyOn(api, 'listTanks').mockResolvedValue([
-      { id: 'tank-one-id', name: 'Tank 01', site: 'Camiguin, Sagay Multispecies Hatchery', rearingStartDate: '2026-01-01', deviceId: 'HS-001' },
-      { id: 'tank-two-id', name: 'Tank 02', site: 'Camiguin, Benoni Experimental Station', rearingStartDate: '2026-01-01', deviceId: 'HS-002' },
-    ]);
-    window.history.replaceState({}, '', '/profile');
-    render(<App />);
-    const maintenance = await screen.findByRole('region', { name: 'Device Maintenance' });
-    fireEvent.click(screen.getByRole('combobox', { name: 'Hatchery' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Camiguin, Sagay Multispecies Hatchery' }));
-    const tankSelect = await within(maintenance).findByRole('combobox', { name: 'Tank' });
-    fireEvent.click(tankSelect);
-    expect(screen.getByRole('option', { name: 'Tank 01' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Tank 02' })).toBeNull();
-    fireEvent.click(screen.getByRole('option', { name: 'Tank 01' }));
-    expect(tankSelect).toHaveTextContent('Tank 01');
-    fireEvent.click(screen.getByRole('combobox', { name: 'Hatchery' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Camiguin, Benoni Experimental Station' }));
-    expect(tankSelect).toHaveTextContent('Select a tank');
-    fireEvent.click(tankSelect);
-    expect(screen.queryByRole('option', { name: 'Tank 01' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: 'Tank 02' }));
-    expect(tankSelect).toHaveTextContent('Tank 02');
-    expect(within(maintenance).queryByText('HS-001')).not.toBeInTheDocument();
   });
 
   it.each(['/settings', '/settings/notifications'])('redirects %s to profile', async (path) => {

@@ -5,12 +5,11 @@ import { Camera, Eye, EyeOff, LoaderCircle, X } from 'lucide-react';
 import { formatManilaDateTime, validatePasswordChange } from '@hydrosense/shared';
 import { useAuth, useRole } from '../app/auth/RoleContext';
 import { ROLE_LABELS } from '../app/config';
-import { useProfileSite, useTanks } from '../app/data/hooks';
+import { useProfileSite } from '../app/data/hooks';
 import { useSelectedTank } from '../app/tank/TankContext';
 import { authService, hatcheryLabel } from '../services/authService';
 import { PageHeading } from '../components/common/PageHeading';
-import { Select } from '../components/common/Select';
-import { EmptyState, ErrorState, LoadingState } from '../components/common/States';
+import { EmptyState, ErrorState } from '../components/common/States';
 import { AppearancePanel } from '../components/settings/AppearancePanel';
 import { Esp32Setup } from '../components/readings/Esp32Setup';
 import '../styles/profile.css';
@@ -19,10 +18,8 @@ export default function ProfilePage() {
   const { hash } = useLocation();
   const { role, userName } = useRole();
   const user = useAuth();
-  const tanks = useTanks();
   const site = useProfileSite();
-  const { hatchery, tankId, tanks: scopedTanks } = useSelectedTank();
-  const [maintenanceTankId, setMaintenanceTankId] = useState('');
+  const { tankId, tanks: scopedTanks } = useSelectedTank();
   const [avatarUrl, setAvatarUrl] = useState<string>();
   const [avatarLoadError, setAvatarLoadError] = useState<Error | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -35,7 +32,6 @@ export default function ProfilePage() {
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const avatarInput = useRef<HTMLInputElement>(null);
-  const maintenanceTanks = scopedTanks;
   const saveAvatar = useMutation({
     mutationFn: (file: File) => authService.saveProfileAvatar(file),
     onSuccess: (url) => {
@@ -174,23 +170,6 @@ export default function ProfilePage() {
 
         {user && role !== 'operator' && <Esp32Setup deviceId={scopedTanks.find((tank) => tank.id === tankId)?.deviceId} />}
 
-        <section id="device-maintenance" className="card profile-preferences" aria-labelledby="device-maintenance-title">
-          <div className="profile-panel-heading"><h2 id="device-maintenance-title">Device Maintenance</h2></div>
-          <div className="profile-maintenance-fields">
-          {tanks.isLoading || (role !== 'admin' && site.isLoading) ? <LoadingState label="Loading available tanks" /> : tanks.isError ? <ErrorState error={tanks.error} onRetry={() => void tanks.refetch()} /> : role !== 'admin' && site.isError ? <ErrorState error={site.error} onRetry={() => void site.refetch()} /> : <>
-            <label className="field">Tank
-              <Select value={maintenanceTanks.some((item) => item.id === maintenanceTankId) ? maintenanceTankId : ''} disabled={maintenanceTanks.length === 0} onChange={(event) => setMaintenanceTankId(event.target.value)}>
-                <option value="">Select a tank</option>
-                {maintenanceTanks.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </Select>
-            </label>
-            {hatchery && maintenanceTanks.length === 0 && <p className="small muted">No tanks are available for this hatchery.</p>}
-          </>}
-          <div className="profile-actions">
-            {role === 'operator' && <button className="button" type="button" disabled>Request calibration</button>}
-          </div>
-          </div>
-        </section>
       </div>
       {passwordOpen && <div className="dialog-backdrop profile-password-backdrop" role="presentation" onMouseDown={(event) => {
         if (event.target === event.currentTarget) closePasswordDialog();

@@ -26,7 +26,7 @@ vi.mock('expo-image-picker', () => ({ requestMediaLibraryPermissionsAsync: vi.fn
 vi.mock('expo-image-manipulator', () => ({ ImageManipulator: { manipulate: vi.fn() }, SaveFormat: { JPEG: 'jpeg' } }));
 vi.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file://documents/', EncodingType: { Base64: 'base64' }, writeAsStringAsync: state.writeFile }));
 vi.mock('expo-sharing', () => ({ isAvailableAsync: vi.fn(async () => true), shareAsync: state.share }));
-vi.mock('lucide-react-native', () => ({ Camera: 'Camera', Check: 'Check', ClipboardList: 'ClipboardList', Droplets: 'Droplets', Eye: 'Eye', EyeOff: 'EyeOff', FileDown: 'FileDown', ListFilter: 'ListFilter', MapPin: 'MapPin', Search: 'Search', Trash2: 'Trash2', UserRound: 'UserRound', Users: 'Users', X: 'X' }));
+vi.mock('lucide-react-native', () => ({ Camera: 'Camera', Check: 'Check', ClipboardList: 'ClipboardList', Eye: 'Eye', EyeOff: 'EyeOff', FileDown: 'FileDown', ListFilter: 'ListFilter', Search: 'Search', Trash2: 'Trash2', UserRound: 'UserRound', Users: 'Users', X: 'X' }));
 vi.mock('@tanstack/react-query', () => ({
   useQuery: (options: { queryKey: unknown[]; queryFn: () => Promise<unknown> }) => {
     state.queries.push(options);
@@ -37,7 +37,7 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 vi.mock('./components/ui', () => ({ Button: 'Button', CalendarFilterField: 'CalendarFilterField', Card: 'Card', Chip: 'Chip', GlassDialog: 'GlassDialog', Page: 'Page', RecordRow: 'RecordRow', StateMessage: 'StateMessage', Title: 'Title' }));
 vi.mock('./components/FilterDropdown', () => ({ FilterDropdown: 'FilterDropdown' }));
-vi.mock('./components/ProfileControls', () => ({ AlertPreferenceControls: 'AlertPreferenceControls', DeviceMaintenanceControls: 'DeviceMaintenanceControls' }));
+vi.mock('./components/ProfileControls', () => ({ AlertPreferenceControls: 'AlertPreferenceControls' }));
 vi.mock('./components/AppearanceOptions', () => ({ AppearanceOptions: 'AppearanceOptions' }));
 vi.mock('./services/client', () => ({ api: {}, changePassword: vi.fn(), getAccountProfile: vi.fn(), getProfileAvatarUrl: vi.fn(), saveProfileAvatar: vi.fn(), listPendingAccounts: vi.fn(), removeAccount: vi.fn(), reviewPendingAccount: vi.fn() }));
 vi.mock('./services/auth', () => ({ HATCHERIES: [{ id: 'camiguin-benoni', name: 'Camiguin, Benoni Experimental Station' }] }));
@@ -92,6 +92,8 @@ it.each(['operator', 'manager', 'admin'] as const)('shows setup only to authoriz
   const screen = ProfileScreen();
   const cards = all(screen).filter((element) => element.type === 'Card');
   const setup = cards.find((element) => element.props.title === 'ESP32 Setup');
+  expect(cards.find((element) => element.props.title === 'Device Maintenance')).toBeUndefined();
+  expect(find(screen, (element) => element.props.label === 'Request calibration')).toBeUndefined();
   if (role === 'operator') {
     expect(setup).toBeUndefined();
   } else {
@@ -109,13 +111,6 @@ it('returns a defined empty avatar when no profile picture exists', async () => 
   const query = state.queries.find((item) => item.queryKey[0] === 'profile-avatar');
   expect(query).toBeDefined();
   await expect(query!.queryFn()).resolves.toBeNull();
-});
-
-it('lists all tanks in the assigned Benoni hatchery, independent of the active filter', () => {
-  const screen = ProfileScreen();
-  const tankPicker = find(screen, (element) => element.type === 'FilterDropdown' && element.props.label === 'Tank');
-  expect(tankPicker?.props.options?.map((option) => option.label)).toEqual(['Tank 1', 'Tank 2']);
-  expect(tankPicker?.props.options?.map((option) => option.label)).not.toContain('Sagay tank');
 });
 
 it('keeps the password confirmation in the scroll area and provides an icon close action', () => {

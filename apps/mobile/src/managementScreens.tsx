@@ -5,13 +5,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { exportCsv } from './services/csvExport';
-import { formatManilaDateTime, getManilaDateString, hatcheryId, tankInHatchery, toCsv, validatePasswordChange } from '@hydrosense/shared';
+import { formatManilaDateTime, getManilaDateString, toCsv, validatePasswordChange } from '@hydrosense/shared';
 import type { Role } from '@hydrosense/shared';
-import { Camera, Check, ClipboardList, Droplets, Eye, EyeOff, FileDown, ListFilter, MapPin, Search, Trash2, UserRound, Users, X } from 'lucide-react-native';
+import { Camera, Check, ClipboardList, Eye, EyeOff, FileDown, ListFilter, Search, Trash2, UserRound, Users, X } from 'lucide-react-native';
 import { canAccess } from './access';
 import { Button, CalendarFilterField, Card, Chip, GlassDialog, Page, RecordRow, StateMessage, Title } from './components/ui';
 import { FilterDropdown } from './components/FilterDropdown';
-import { AlertPreferenceControls, DeviceMaintenanceControls } from './components/ProfileControls';
+import { AlertPreferenceControls } from './components/ProfileControls';
 import { AppearanceOptions } from './components/AppearanceOptions';
 import { groupByHatchery, hatcheryLabel } from './management';
 import { api, changePassword, getAccountProfile, getProfileAvatarUrl, listPendingAccounts, removeAccount, reviewPendingAccount, saveProfileAvatar } from './services/client';
@@ -129,11 +129,8 @@ export function ProfileScreen() {
   const { colors } = useTheme();
   const styles = createManagementStyles(colors);
   const queryClient = useQueryClient();
-  const { allTanks, tankId, isLoading, error, refetch } = useTankSelection();
+  const { allTanks, tankId } = useTankSelection();
   const profile = useProfile();
-  const [maintenanceHatchery, setMaintenanceHatchery] = useState('');
-  const [maintenanceTankId, setMaintenanceTankId] = useState('');
-  const [expandedMaintenanceFilter, setExpandedMaintenanceFilter] = useState<'hatchery' | 'tank' | null>(null);
   const [avatarUrl, setAvatarUrl] = useState<string>();
   const [avatarPickerError, setAvatarPickerError] = useState('');
   const [setupError, setSetupError] = useState('');
@@ -150,14 +147,6 @@ export function ProfileScreen() {
       setAvatarPickerError('');
     },
   });
-  const hatcheries = [...new Map(allTanks.filter((item) => item.site.trim()).map((item) => [hatcheryId(item.site), item.site])).values()];
-  const assignedHatchery = profile.data?.site || allTanks.find((item) => item.id === tankId)?.site || '';
-  const selectedHatchery = user?.role === 'admin' ? maintenanceHatchery : assignedHatchery;
-  const maintenanceTanks = selectedHatchery
-    ? allTanks.filter((item) => tankInHatchery(item, hatcheryId(selectedHatchery)))
-    : [];
-  const hatcheryOptions = hatcheries.map((site) => ({ value: site, label: hatcheryLabel(site) }));
-  const tankOptions = maintenanceTanks.map((item) => ({ value: item.id, label: item.name }));
   const selectedDeviceId = allTanks.find((tank) => tank.id === tankId)?.deviceId;
   const displayedAvatar = avatarUrl ?? avatar.data;
   const profileName = value(profile.data?.name ?? user?.name);
@@ -247,28 +236,6 @@ export function ProfileScreen() {
       <AlertPreferenceControls />
     </Card>
     <Card title="Appearance"><AppearanceOptions /></Card>
-    <Card title="Device Maintenance">
-      {isLoading ? <StateMessage message="Loading selected tank..." loading /> : error ? <><StateMessage message={`Could not load tank: ${error.message}`} /><Button label="Retry" secondary onPress={refetch} /></> : <>
-        {user?.role === 'admin' && <View style={{ gap: 8 }}>
-          <FilterDropdown label="Hatchery" summary={hatcheryOptions.find((option) => option.value === maintenanceHatchery)?.label ?? 'Select a hatchery'} icon={<MapPin size={14} color={colors.teal} />} options={hatcheryOptions} value={maintenanceHatchery} expanded={expandedMaintenanceFilter === 'hatchery'} onToggle={() => setExpandedMaintenanceFilter((current) => current === 'hatchery' ? null : 'hatchery')} onChange={(site) => {
-            setMaintenanceHatchery(site);
-            setMaintenanceTankId('');
-            setExpandedMaintenanceFilter(null);
-          }} />
-        </View>}
-        <View style={{ gap: 8 }}>
-          {user?.role === 'admin' && !maintenanceHatchery
-            ? <Text style={styles.detail}>Select a hatchery first.</Text>
-            : maintenanceTanks.length
-              ? <FilterDropdown label="Tank" summary={tankOptions.find((option) => option.value === maintenanceTankId)?.label ?? 'Select a tank'} icon={<Droplets size={14} color={colors.teal} />} options={tankOptions} value={maintenanceTankId} expanded={expandedMaintenanceFilter === 'tank'} onToggle={() => setExpandedMaintenanceFilter((current) => current === 'tank' ? null : 'tank')} onChange={(id) => {
-                setMaintenanceTankId(id);
-                setExpandedMaintenanceFilter(null);
-              }} />
-              : <Text style={styles.detail}>{selectedHatchery ? 'No tanks are available for this hatchery.' : 'Hatchery assignment is not available.'}</Text>}
-        </View>
-      </>}
-      {user && <DeviceMaintenanceControls role={user.role} />}
-    </Card>
     {user && user.role !== 'operator' && <Card title="ESP32 Setup">
       <Text style={{ color: colors.ink }}>Connect to HydroSense-Setup-XXXX using password hydrosense. If it is not visible, press and release RESET, then immediately hold BOOT for about five seconds.</Text>
       <Text style={{ color: colors.ink }}>Open the setup page and enter the Wi-Fi network, password and registered tank device ID{selectedDeviceId ? ` (${selectedDeviceId})` : ''}. Setup sends credentials over an unencrypted local connection; use it only in a trusted environment.</Text>
