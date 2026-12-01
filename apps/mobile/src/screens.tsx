@@ -378,7 +378,6 @@ export function MoreScreen({ navigation }: Props<'More'>) {
       { label: 'Historical Logs', icon: Database, open: () => navigation.navigate('History') },
       { label: 'Reports', icon: FileText, open: () => navigation.navigate('Reports') },
       { label: 'Activity Logs', icon: Activity, open: () => navigation.navigate('Activity') },
-      ...(can(user?.role, 'validation') ? [{ label: 'Validation', icon: ClipboardList, open: () => navigation.navigate('Review') }] : []),
     ] },
     { title: 'Account', items: [
       ...(canAccess(user?.role ?? null, 'users') ? [{ label: 'Users & Roles', icon: Users, open: () => navigation.navigate('Users') }] : []),
@@ -723,34 +722,6 @@ export function StatusScreen() {
         {device?.invalidParameters && device.invalidParameters.length > 0 && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Check probe: {device.invalidParameters.map(formatMeasuredParameterLabel).join(', ')}{device.probeCheckedAt ? ` · ${formatManilaDateTime(device.probeCheckedAt)} PHT` : ''}</Text>}
       </Card>)}
     </>}
-  </Page>;
-}
-
-export function ManagerReviewScreen() {
-  const { colors } = useTheme();
-  const { user } = useSession();
-  const allowed = canAccess(user?.role ?? null, 'validation');
-  const rows = useQuery({ queryKey: ['validation'], queryFn: () => api.listValidationRows(), enabled: allowed });
-  const tolerances = useQuery({ queryKey: ['validation-tolerances'], queryFn: () => api.getValidationTolerances(), enabled: allowed });
-  if (!allowed) return <Page><StateMessage message="You do not have access to validation." /></Page>;
-  return <Page>
-    <Title detail="Compare sensor averages with reference readings">Manager Review</Title>
-    {rows.isLoading || tolerances.isLoading ? <StateMessage message="Loading validation…" loading /> :
-      rows.isError || tolerances.isError ? <Card><StateMessage message={`Could not load validation: ${(rows.error ?? tolerances.error)?.message ?? 'Unknown error'}`} /><Button label="Retry" secondary onPress={() => { void rows.refetch(); void tolerances.refetch(); }} /></Card> :
-      !rows.data?.length || !tolerances.data ? <StateMessage message="No validation comparisons are available." /> :
-      rows.data.map((row, index) => {
-        const key = row.parameter.toLowerCase().includes('temp') ? 'temperature' : row.parameter.toLowerCase().includes('ph') ? 'ph' : 'do';
-        const tolerance = tolerances.data[key];
-        const difference = row.hydrosenseMean - row.reference;
-        const percent = row.reference === 0 ? 0 : Number((Math.abs(difference) / Math.abs(row.reference) * 100).toFixed(2));
-        return <Card key={`${row.parameter}-${index}`} title={formatMeasuredParameterLabel(row.parameter)}>
-          <DataRow label="Sensor mean" value={`${row.hydrosenseMean}`} />
-          <DataRow label="Reference" value={`${row.reference}`} />
-          <DataRow label="Error" value={`${Number(difference.toFixed(3))} (${percent}%)`} />
-          <DataRow label="Tolerance" value={`±${tolerance}`} />
-          <DataRow label="Result" value={Math.abs(difference) <= tolerance ? 'Pass' : 'Fail'} valueColor={Math.abs(difference) <= tolerance ? colors.normal : colors.critical} />
-        </Card>;
-      })}
   </Page>;
 }
 

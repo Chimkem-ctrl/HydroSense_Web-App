@@ -510,6 +510,7 @@ describe('mobile navigation', () => {
     const screen = elements(MoreScreen(props));
     const users = screen.find((item) => item.type === 'Pressable' && elements(item).some((child) => child.type === 'Text' && child.props.children === 'Users & Roles'));
     const audit = screen.find((item) => item.type === 'Pressable' && elements(item).some((child) => child.type === 'Text' && child.props.children === 'Audit & System Logs'));
+    expect(screen.some((item) => item.type === 'Text' && item.props.children === 'Validation')).toBe(false);
     expect(Boolean(users)).toBe(role !== 'operator');
     expect(Boolean(audit)).toBe(role === 'admin');
     if (users) {

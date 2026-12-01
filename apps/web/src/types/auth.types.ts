@@ -11,13 +11,10 @@ export interface SignInValues {
 export interface SignUpValues extends SignInValues {
   firstName: string;
   lastName: string;
-  employeeId: string;
   phone: string;
   hatcheryId: string;
   requestedRole: RequestedRole;
   address: SignupAddress;
-  emergencyContactName: string;
-  emergencyContactPhone: string;
   confirmPassword: string;
   termsAccepted: boolean;
 }

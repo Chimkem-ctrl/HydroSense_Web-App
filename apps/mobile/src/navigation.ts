@@ -9,7 +9,6 @@ export type MainTabParamList = {
   Reports: undefined;
   Status: undefined;
   History: undefined;
-  Review: undefined;
   Profile: undefined;
   Users: undefined;
   AuditLogs: undefined;
@@ -30,5 +29,4 @@ export type RootStackParamList = {
   PendingApproval: undefined;
   Main: undefined;
   AlertDetail: { alertId: string };
-  ValidationReview: undefined;
 };

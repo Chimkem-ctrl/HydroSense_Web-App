@@ -410,8 +410,8 @@ test('push dispatch requires its separate dispatcher key', async () => {
 test('signup requests email verification and stores profile metadata for the auth trigger', async () => {
   const app = setup();
   const signupBody = {
-    firstName: 'Jane', lastName: 'Smith', email: 'jane@example.test', password: 'password123', employeeId: '123',
-    phone: '+639123456789', emergencyContactName: 'John', emergencyContactPhone: '+639123456789',
+    firstName: 'Jane', lastName: 'Smith', email: 'jane@example.test', password: 'password123',
+    phone: '+639123456789',
     hatcheryId: 'camiguin-sagay', requestedRole: 'manager', address: { country: 'PH', province: 'province', city: 'city', barangay: 'barangay', street: 'Main St' },
   };
   const response = await app.request('/v1/auth/signup', 'POST', signupBody);
@@ -424,11 +424,8 @@ test('signup requests email verification and stores profile metadata for the aut
   assert.deepEqual(JSON.parse(JSON.stringify(app.signupRequest.options.data)), {
     firstName: 'Jane',
     lastName: 'Smith',
-    employeeId: '123',
     phone: '+639123456789',
     address: 'Main St, Alangilan, Sagay, Camiguin, Philippines',
-    emergencyContactName: 'John',
-    emergencyContactPhone: '+639123456789',
     hatcheryId: 'camiguin-sagay',
     requestedRole: 'manager',
   });

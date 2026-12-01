@@ -17,15 +17,12 @@ function signupValues(overrides: Partial<SignUpValues> = {}): SignUpValues {
   return {
     firstName: 'Taylor',
     lastName: 'Rivera',
-    employeeId: 'EMP-123',
     phone: '+63 917 555 0100',
     email: 'taylor@example.com',
     password: 'TestPass!2026',
     hatcheryId: SUBSCRIBED_HATCHERIES[0].id,
     requestedRole: 'operator',
     address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Main Street' },
-    emergencyContactName: 'Alex Rivera',
-    emergencyContactPhone: '+63 917 555 0101',
     confirmPassword: 'TestPass!2026',
     termsAccepted: true,
     ...overrides,
@@ -114,7 +111,7 @@ describe('authService', () => {
     expect(window.sessionStorage.getItem(SESSION_KEY)).toBeNull();
   });
 
-  it('stores the requested role, selected hatchery, and employee ID', async () => {
+  it('stores the requested role and hatchery without an employee ID before approval', async () => {
     const values = signupValues({ hatcheryId: SUBSCRIBED_HATCHERIES[1].id, requestedRole: 'admin' });
     await authService.signUp(values);
     await signInAsAdmin();
@@ -123,7 +120,7 @@ describe('authService', () => {
       requestedRole: 'admin',
       hatcheryId: 'camiguin-benoni',
     });
-    expect(request.employeeId).toBe('EMP-123');
+    expect(request.employeeId).toBeUndefined();
   });
 
   it('blocks rejected accounts after verifying the password', async () => {
@@ -156,6 +153,22 @@ describe('authService', () => {
     accounts[0].user.status = 'rejected';
     window.localStorage.setItem(ACCOUNT_KEY, JSON.stringify(accounts));
     expect(getCurrentUser()).toBeNull();
+  });
+
+  it('assigns sequential IDs by approved role, accounting for existing and deleted IDs', async () => {
+    await authService.signUp(signupValues({ email: 'one@example.com' }));
+    await authService.signUp(signupValues({ email: 'two@example.com' }));
+    await authService.signUp(signupValues({ email: 'three@example.com' }));
+    await signInAsAdmin();
+    const accounts = JSON.parse(window.localStorage.getItem(ACCOUNT_KEY) ?? '[]');
+    accounts.find((account: { user: { email: string } }) => account.user.email === 'one@example.com').user.employeeId = 'MN-99';
+    window.localStorage.setItem(ACCOUNT_KEY, JSON.stringify(accounts));
+    const pending = await authService.listPendingRequests();
+    const id = (email: string) => pending.find((user) => user.email === email)!.id;
+    expect((await authService.approveRequest(id('two@example.com'), 'manager')).employeeId).toBe('MN-100');
+    expect((await authService.approveRequest(id('three@example.com'), 'admin')).employeeId).toBe('AD-01');
+    await authService.removeAccount(id('two@example.com'));
+    expect((await authService.approveRequest(id('one@example.com'), 'manager')).employeeId).toBe('MN-101');
   });
 
   it('allows administrators to approve requests as admin', async () => {

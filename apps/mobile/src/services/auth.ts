@@ -10,14 +10,11 @@ export interface AuthenticatedUser {
 export interface SignUpValues {
   firstName: string;
   lastName: string;
-  employeeId: string;
   phone: string;
   email: string;
   hatcheryId: string;
   requestedRole: Role;
   address: SignupAddress;
-  emergencyContactName: string;
-  emergencyContactPhone: string;
   password: string;
   confirmPassword: string;
   termsAccepted: boolean;
@@ -46,16 +43,12 @@ export function validateSignUp(values: SignUpValues): string | null {
   const phone = /^[+()\d\s.-]{7,20}$/;
   if (!values.firstName.trim()) return 'First name is required.';
   if (!values.lastName.trim()) return 'Last name is required.';
-  if (!values.employeeId.trim()) return 'Employee / staff ID is required.';
   if (!values.phone.trim()) return 'Contact number is required.';
   if (!phone.test(values.phone.trim())) return 'Enter a valid contact number.';
   if (!values.email.trim()) return 'Email is required.';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) return 'Enter a valid email address.';
   if (!HATCHERIES.some((hatchery) => hatchery.id === values.hatcheryId)) return 'Select your subscribed hatchery.';
   if (!formatSignupAddress(values.address)) return 'Select a valid country, province, city and barangay, and enter a street address.';
-  if (!values.emergencyContactName.trim()) return 'Emergency contact name is required.';
-  if (!values.emergencyContactPhone.trim()) return 'Emergency contact number is required.';
-  if (!phone.test(values.emergencyContactPhone.trim())) return 'Enter a valid emergency contact number.';
   if (!values.password) return 'Password is required.';
   if (values.password.length < 8) return 'Use at least 8 characters.';
   if (!values.confirmPassword) return 'Please confirm your password.';
@@ -129,11 +122,8 @@ export async function requestAccount(baseUrl: string, apiKey: string | undefined
     password: values.password,
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
-    employeeId: values.employeeId.trim(),
     phone: values.phone.trim(),
     address: values.address,
-    emergencyContactName: values.emergencyContactName.trim(),
-    emergencyContactPhone: values.emergencyContactPhone.trim(),
     hatcheryId: values.hatcheryId,
     requestedRole: values.requestedRole,
   });

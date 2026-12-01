@@ -28,7 +28,6 @@ import {
   HomeScreen,
   TanksScreen,
   MoreScreen,
-  ManagerReviewScreen,
   ReportsScreen,
   StatusScreen,
   TrendsScreen,
@@ -108,7 +107,6 @@ function MainTabs() {
     <Tabs.Screen name="Reports" component={ReportsScreen} />
     <Tabs.Screen name="Status" component={StatusScreen} />
     {canAccess(user?.role ?? null, 'history') && <Tabs.Screen name="History" component={HistoryScreen} options={{ title: 'History' }} />}
-    {canAccess(user?.role ?? null, 'validation') && <Tabs.Screen name="Review" component={ManagerReviewScreen} options={{ title: 'Validation' }} />}
     <Tabs.Screen name="Profile" component={ProfileScreen} options={{ title: 'My Profile' }} />
     {canAccess(user?.role ?? null, 'users') && <Tabs.Screen name="Users" component={UsersScreen} options={{ title: 'Users & Roles' }} />}
     {canAccess(user?.role ?? null, 'admin') && <Tabs.Screen name="AuditLogs" component={AuditLogsScreen} options={{ title: 'Audit & System Logs' }} />}
@@ -262,7 +260,6 @@ function AppNavigation() {
         </> : <>
           <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
           <Stack.Screen name="AlertDetail" component={AlertDetailScreen} layout={StackAlertLayout} options={{ title: 'Alert Detail' }} />
-          {canAccess(user.role, 'validation') && <Stack.Screen name="ValidationReview" component={ManagerReviewScreen} layout={StackAlertLayout} options={{ title: 'Validation Review' }} />}
         </>}
       </Stack.Navigator>
     </NavigationContainer>

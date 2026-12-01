@@ -16,25 +16,21 @@ import type { SignUpValues } from '../../types/auth.types';
 const initialValues: SignUpValues = {
   firstName: '',
   lastName: '',
-  employeeId: '',
   phone: '',
   email: '',
   hatcheryId: '',
   requestedRole: 'operator',
   address: EMPTY_SIGNUP_ADDRESS,
-  emergencyContactName: '',
-  emergencyContactPhone: '',
   password: '',
   confirmPassword: '',
   termsAccepted: false,
 };
 
-function validate(values: SignUpValues, phoneCountry: PhoneCountryCode, emergencyCountry: PhoneCountryCode) {
+function validate(values: SignUpValues, phoneCountry: PhoneCountryCode) {
   const errors: Partial<Record<keyof SignUpValues, string>> = {};
 
   if (!values.firstName.trim()) errors.firstName = 'First name is required.';
   if (!values.lastName.trim()) errors.lastName = 'Last name is required.';
-  if (!values.employeeId.trim()) errors.employeeId = 'Employee / staff ID is required.';
   if (!values.phone.trim()) errors.phone = 'Contact number is required.';
   else if (!formatSignupPhone(phoneCountry, values.phone)) errors.phone = 'Enter a valid national contact number for the selected country.';
   if (!values.email.trim()) errors.email = 'Email is required.';
@@ -43,14 +39,6 @@ function validate(values: SignUpValues, phoneCountry: PhoneCountryCode, emergenc
   }
   if (!values.hatcheryId) errors.hatcheryId = 'Select your subscribed hatchery.';
   if (!formatSignupAddress(values.address)) errors.address = 'Select a valid country, province, city and barangay, and enter a street address.';
-  if (!values.emergencyContactName.trim()) {
-    errors.emergencyContactName = 'Emergency contact name is required.';
-  }
-  if (!values.emergencyContactPhone.trim()) {
-    errors.emergencyContactPhone = 'Emergency contact number is required.';
-  } else if (!formatSignupPhone(emergencyCountry, values.emergencyContactPhone)) {
-    errors.emergencyContactPhone = 'Enter a valid national emergency contact number for the selected country.';
-  }
   if (!values.password) errors.password = 'Password is required.';
   else if (values.password.length < 8) errors.password = 'Use at least 8 characters.';
   if (!values.confirmPassword) {
@@ -67,16 +55,14 @@ function validate(values: SignUpValues, phoneCountry: PhoneCountryCode, emergenc
 export default function SignUpPage() {
   const [showTerms, setShowTerms] = useState(false);
   const [phoneCountry, setPhoneCountry] = useState<PhoneCountryCode>('PH');
-  const [emergencyCountry, setEmergencyCountry] = useState<PhoneCountryCode>('PH');
   const navigate = useNavigate();
   const form = useAuthForm({
     initialValues,
-    validate: (values) => validate(values, phoneCountry, emergencyCountry),
+    validate: (values) => validate(values, phoneCountry),
     onSubmit: async (values) => {
       const phone = formatSignupPhone(phoneCountry, values.phone);
-      const emergencyContactPhone = formatSignupPhone(emergencyCountry, values.emergencyContactPhone);
-      if (!phone || !emergencyContactPhone) throw new Error('Enter valid phone numbers for the selected countries.');
-      const result = await authService.signUp({ ...values, phone, emergencyContactPhone });
+      if (!phone) throw new Error('Enter a valid phone number for the selected country.');
+      const result = await authService.signUp({ ...values, phone });
       navigate(result.redirectPath, {
         replace: true,
         state: result.status === 'verify-email' ? { email: result.email } : undefined,
@@ -112,17 +98,6 @@ export default function SignUpPage() {
             value={form.values.lastName}
             onChange={(event: ChangeEvent<HTMLInputElement>) => form.setField('lastName', event.target.value)}
             error={form.errors.lastName}
-            required
-          />
-          <FormInput
-            label="Employee / staff ID"
-            name="employeeId"
-            type="text"
-            placeholder="Employee / staff ID"
-            autoComplete="off"
-            value={form.values.employeeId}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => form.setField('employeeId', event.target.value)}
-            error={form.errors.employeeId}
             required
           />
           <FormInput
@@ -215,29 +190,6 @@ export default function SignUpPage() {
             onChange={(event: ChangeEvent<HTMLInputElement>) => form.setField('address', { ...form.values.address, street: event.target.value })}
             error={form.errors.address}
             required
-          />
-          <FormInput
-            label="Emergency contact name"
-            name="emergencyContactName"
-            type="text"
-            placeholder="Full name"
-            autoComplete="off"
-            value={form.values.emergencyContactName}
-            onChange={(event: ChangeEvent<HTMLInputElement>) => form.setField('emergencyContactName', event.target.value)}
-            error={form.errors.emergencyContactName}
-            required
-          />
-          <PhoneField
-            label="Emergency contact number"
-            name="emergencyContactPhone"
-            value={form.values.emergencyContactPhone}
-            country={emergencyCountry}
-            onCountryChange={(country) => {
-              setEmergencyCountry(country);
-              form.setField('emergencyContactPhone', form.values.emergencyContactPhone);
-            }}
-            onChange={(value) => form.setField('emergencyContactPhone', value)}
-            error={form.errors.emergencyContactPhone}
           />
           <PasswordInput
             label="Password"

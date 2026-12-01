@@ -832,11 +832,8 @@ export const authService = {
           password: values.password,
           firstName: values.firstName.trim(),
           lastName: values.lastName.trim(),
-          employeeId: values.employeeId.trim(),
           phone: values.phone.trim(),
           address: values.address,
-          emergencyContactName: values.emergencyContactName.trim(),
-          emergencyContactPhone: values.emergencyContactPhone.trim(),
           hatcheryId: values.hatcheryId,
           requestedRole: values.requestedRole,
         }),
@@ -878,12 +875,9 @@ export const authService = {
       role: null,
       requestedRole: values.requestedRole,
       status: 'pending',
-      employeeId: values.employeeId.trim(),
       phone: values.phone.trim(),
       hatcheryId: values.hatcheryId,
       address,
-      emergencyContactName: values.emergencyContactName.trim(),
-      emergencyContactPhone: values.emergencyContactPhone.trim(),
       createdAt: new Date().toISOString(),
     };
 
@@ -992,7 +986,18 @@ export const authService = {
     if (index < 0 || accounts[index].user.status !== 'pending') {
       throw new Error('Pending account request was not found.');
     }
-    const user = { ...accounts[index].user, status: 'approved' as const, role };
+    const prefix = { admin: 'AD', manager: 'MN', operator: 'OP' }[role];
+    const maxId = accounts.reduce((max, account) => {
+      const match = account.user.employeeId?.match(new RegExp(`^${prefix}-(\\d+)$`, 'i'));
+      return match ? Math.max(max, Number(match[1])) : max;
+    }, 0);
+    const counterKey = `hydrosense.auth.employee-id.${prefix}`;
+    const savedCounter = window.localStorage.getItem(counterKey);
+    if (savedCounter !== null && !/^\d+$/.test(savedCounter)) throw new Error('Saved employee ID counter is invalid.');
+    const nextId = Math.max(maxId, Number(savedCounter ?? 0)) + 1;
+    if (!Number.isSafeInteger(nextId)) throw new Error('Employee ID counter is exhausted.');
+    window.localStorage.setItem(counterKey, String(nextId));
+    const user = { ...accounts[index].user, status: 'approved' as const, role, employeeId: `${prefix}-${String(nextId).padStart(2, '0')}` };
     assertStatusRole(user.status, user.role);
     accounts[index] = { ...accounts[index], user };
     writeAccounts(accounts);

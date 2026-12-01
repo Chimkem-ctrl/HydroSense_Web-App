@@ -121,9 +121,9 @@ export function LoginScreen({ navigation, route }: Props<'Login'>) {
 }
 
 const initialValues: SignUpValues = {
-  firstName: '', lastName: '', employeeId: '', phone: '', email: '',
-  hatcheryId: '', requestedRole: 'operator', address: EMPTY_SIGNUP_ADDRESS, emergencyContactName: '',
-  emergencyContactPhone: '', password: '', confirmPassword: '', termsAccepted: false,
+  firstName: '', lastName: '', phone: '', email: '',
+  hatcheryId: '', requestedRole: 'operator', address: EMPTY_SIGNUP_ADDRESS,
+  password: '', confirmPassword: '', termsAccepted: false,
 };
 
 export function SignUpScreen({ navigation }: Props<'SignUp'>) {
@@ -136,7 +136,6 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
   const [showTerms, setShowTerms] = useState(false);
   const [hatcheryOpen, setHatcheryOpen] = useState(false);
   const [phoneCountry, setPhoneCountry] = useState<PhoneCountryCode>('PH');
-  const [emergencyCountry, setEmergencyCountry] = useState<PhoneCountryCode>('PH');
   function setField<K extends keyof SignUpValues>(key: K, value: SignUpValues[K]) {
     setValues((current) => ({ ...current, [key]: value }));
     setError('');
@@ -146,10 +145,8 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
     setBusy(true);
     try {
       const phone = formatSignupPhone(phoneCountry, values.phone);
-      const emergencyContactPhone = formatSignupPhone(emergencyCountry, values.emergencyContactPhone);
       if (values.phone.trim() && !phone) throw new Error('Enter a valid national contact number for the selected country.');
-      if (values.emergencyContactPhone.trim() && !emergencyContactPhone) throw new Error('Enter a valid national emergency contact number for the selected country.');
-      const result = await requestAccount(API_BASE_URL, API_KEY, { ...values, phone: phone ?? '', emergencyContactPhone: emergencyContactPhone ?? '' });
+      const result = await requestAccount(API_BASE_URL, API_KEY, { ...values, phone: phone ?? '' });
       if (result.status === 'verify-email') navigation.replace('VerifyEmail', { email: result.email });
       else navigation.replace('PendingApproval');
     } catch (failure) {
@@ -165,7 +162,6 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
         <View style={{ flex: 1 }}><AuthField label="First name" value={values.firstName} onChange={(v) => setField('firstName', v)} placeholder="First name" /></View>
         <View style={{ flex: 1 }}><AuthField label="Last name" value={values.lastName} onChange={(v) => setField('lastName', v)} placeholder="Last name" /></View>
       </View>
-      <AuthField label="Employee / staff ID" value={values.employeeId} onChange={(v) => setField('employeeId', v)} placeholder="Employee / staff ID" />
       <PhoneField auth label="Contact number" value={values.phone} country={phoneCountry} onChange={(v) => setField('phone', v)} onCountryChange={(country) => { setPhoneCountry(country); setError(''); }} />
       <AuthField label="Work email" value={values.email} onChange={(v) => setField('email', v)} keyboard="email-address" placeholder="name@example.com" />
       <View style={ui.formField}>
@@ -205,8 +201,6 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
       <AddressPicker label="City / municipality / district" value={values.address.city} disabled={!values.address.province} options={addressCities(values.address.province)} onChange={(city) => setField('address', { ...values.address, city, barangay: '' })} />
       <AddressPicker label="Barangay" value={values.address.barangay} disabled={!values.address.city} options={addressBarangays(values.address.city)} onChange={(barangay) => setField('address', { ...values.address, barangay })} />
       <AuthField label="Street address" value={values.address.street} onChange={(street) => setField('address', { ...values.address, street })} placeholder="House number and street" />
-      <AuthField label="Emergency contact name" value={values.emergencyContactName} onChange={(v) => setField('emergencyContactName', v)} placeholder="Full name" />
-      <PhoneField auth label="Emergency contact number" value={values.emergencyContactPhone} country={emergencyCountry} onChange={(v) => setField('emergencyContactPhone', v)} onCountryChange={(country) => { setEmergencyCountry(country); setError(''); }} />
       <AuthField label="Password" value={values.password} onChange={(v) => setField('password', v)} secure placeholder="At least 8 characters" />
       <AuthField label="Confirm password" value={values.confirmPassword} onChange={(v) => setField('confirmPassword', v)} secure placeholder="Re-enter your password" />
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: uiScale.spacing[1] }}>

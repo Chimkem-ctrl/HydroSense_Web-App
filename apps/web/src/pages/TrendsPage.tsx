@@ -293,6 +293,7 @@ export default function TrendsPage() {
       [
         '--text-primary', '--text-secondary', '--control-border', '--ok', '--chart-night',
         '--critical-text', '--warn-text', '--glass-bg-strong', '--accent',
+        '--frequency-warning', '--frequency-critical',
         '--trend-reading', '--trend-out-of-range', '--trend-safe', '--trend-gap', '--trend-warning',
       ].forEach((name) => clone.style.setProperty(name, styles.getPropertyValue(name)));
       clone.style.backgroundColor = styles.backgroundColor;
@@ -520,8 +521,8 @@ export default function TrendsPage() {
                         <XAxis dataKey="day" minTickGap={24} stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} />
                         <YAxis allowDecimals={false} width={48} stroke="var(--text-secondary)" tick={{ fill: 'var(--text-secondary)', fontSize: 10 }} />
                         <Tooltip contentStyle={{ background: 'var(--glass-bg-strong)', border: '1px solid var(--control-border)', borderRadius: 'var(--radius-md)', color: 'var(--text-primary)' }} labelStyle={{ color: 'var(--text-primary)' }} cursor={{ fill: 'var(--trend-reading)', opacity: 0.08 }} />
-                        <Bar dataKey="warning" name="Warnings" stackId="alerts" fill="var(--trend-warning)" />
-                        <Bar dataKey="critical" name="Critical" stackId="alerts" fill="var(--trend-out-of-range)" />
+                        <Bar dataKey="warning" name="Warnings" stackId="alerts" fill="var(--frequency-warning)" />
+                        <Bar dataKey="critical" name="Critical" stackId="alerts" fill="var(--frequency-critical)" />
                       </BarChart>
                     </ResponsiveContainer>
                   </div><div className="trend-card-legend"><span><i className="trend-warning-key" />Warnings</span><span><i className="trend-critical-key" />Critical</span></div>

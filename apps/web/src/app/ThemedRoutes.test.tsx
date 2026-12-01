@@ -24,7 +24,6 @@ const routes = [
   ['/entries', 'Activity Logs'],
   ['/reports', 'Reports'],
   ['/calibration', 'Calibration & Maintenance'],
-  ['/validation', 'Validation View'],
   ['/admin/users', 'Users & Roles'],
   ['/admin/logs', 'Audit & System Logs'],
   ['/profile', 'My Profile'],
@@ -64,6 +63,14 @@ afterEach(() => {
 });
 
 describe('themed dashboard routes', () => {
+  it('does not expose the removed Validation route or navigation item', async () => {
+    window.history.replaceState({}, '', '/validation');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Live Monitor' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Validation' })).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+  });
+
   it.each([
     ['operator', 'Tank 01', '01'],
     ['manager', 'TANK 2', '02'],

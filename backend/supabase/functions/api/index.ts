@@ -140,7 +140,7 @@ Deno.serve(async (request) => {
 
     if (action === "/v1/auth/signup" && request.method === "POST") {
       const body = await readJson(request);
-      const required = ["firstName", "lastName", "employeeId", "phone", "email", "emergencyContactName", "emergencyContactPhone"];
+      const required = ["firstName", "lastName", "phone", "email"];
       if (!["operator", "manager", "admin"].includes(body.requestedRole)) {
         return json({ error: "Select a valid requested role." }, 400);
       }
@@ -148,8 +148,7 @@ Deno.serve(async (request) => {
           typeof body.password !== "string" || body.password.length < 8 ||
           !["camiguin-sagay", "camiguin-benoni"].includes(body.hatcheryId) ||
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) ||
-          !/^[+()\d\s.-]{7,20}$/.test(body.phone.trim()) ||
-          !/^[+()\d\s.-]{7,20}$/.test(body.emergencyContactPhone.trim())) {
+          !/^[+()\d\s.-]{7,20}$/.test(body.phone.trim())) {
         return json({ error: "Complete all required fields with valid contact details and a password of at least 8 characters." }, 400);
       }
       const address = body.address;
@@ -176,11 +175,8 @@ Deno.serve(async (request) => {
           data: {
             firstName: body.firstName,
             lastName: body.lastName,
-            employeeId: body.employeeId,
             phone: body.phone,
             address: formattedAddress,
-            emergencyContactName: body.emergencyContactName,
-            emergencyContactPhone: body.emergencyContactPhone,
             hatcheryId: body.hatcheryId,
             requestedRole: body.requestedRole,
           },

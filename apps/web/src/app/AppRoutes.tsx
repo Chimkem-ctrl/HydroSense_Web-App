@@ -17,7 +17,6 @@ import {
   HistoryPage,
   ActivityLogsPage,
   ReportsPage,
-  ValidationPage,
 } from '../pages/RecordPages';
 import { AdminLogsPage, AdminUsersPage } from '../pages/AdminPages';
 import SignInPage from '../pages/auth/SignInPage';
@@ -87,7 +86,6 @@ export default function AppRoutes() {
         <Route path="activity-logs" element={<Navigate to="/entries" replace />} />
         <Route path="calibration" element={<Guarded path="calibration"><CalibrationPage /></Guarded>} />
         <Route path="reports" element={<Guarded path="reports"><ReportsPage /></Guarded>} />
-        <Route path="validation" element={<Guarded path="validation"><ValidationPage /></Guarded>} />
         <Route path="settings/thresholds" element={<Navigate to="/calibration" replace />} />
         <Route path="settings" element={<Navigate to="/profile" replace />} />
         <Route path="admin/users" element={<Guarded path="users"><AdminUsersPage /></Guarded>} />
