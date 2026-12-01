@@ -49,7 +49,8 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
   const chatThreads = useQuery({ queryKey: ['mobile-chat', 'threads', user?.id], queryFn: mobileChat.threads, enabled: Boolean(user), refetchInterval: 10_000 });
   const latestReading = useQuery({ queryKey: ['latest-reading', tankId], queryFn: () => api.getLatestReading(tankId), enabled: Boolean(user && tankId) });
   const [, updateClock] = useState(0);
-  const openAlertItems = alerts.data?.filter((item) => item.status === 'open') ?? [];
+  const openAlertItems = (alerts.data ?? []).filter((item) => item.status === 'open')
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   const openAlerts = alerts.data ? openAlertItems.length : undefined;
   const alertCount = openAlerts === undefined ? undefined : openAlerts + (pending.data?.length ?? 0);
   const unreadMessages = chatThreads.data?.reduce((total, thread) => total + thread.unreadCount, 0) ?? 0;
@@ -104,8 +105,8 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
         </Pressable>}>
           {panel === 'notifications' && <ScrollView style={{ maxHeight: menuMaxHeight }} contentContainerStyle={menuStyles.popoverContent}>
             <Text style={menuStyles.panelTitle}>Notifications</Text>
-            {pending.data && pending.data.length > 0 && <Pressable accessibilityRole="button" onPress={() => goTo('Users')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: menuColors.teal }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{pending.data.length} pending account {pending.data.length === 1 ? 'request' : 'requests'}</Text><Text style={menuStyles.description}>Review in Users & roles</Text></View></Pressable>}
             {openAlertItems.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => goTo('Alerts')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: item.severity === 'critical' ? colors.critical : colors.warning }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{formatMeasuredParameterLabel(item.parameter)} {item.severity}</Text><Text style={menuStyles.description}>{item.value} · {item.threshold}</Text></View></Pressable>)}
+            {pending.data && pending.data.length > 0 && <Pressable accessibilityRole="button" onPress={() => goTo('Users')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: menuColors.teal }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{pending.data.length} pending account {pending.data.length === 1 ? 'request' : 'requests'}</Text><Text style={menuStyles.description}>Review in Users & roles</Text></View></Pressable>}
             {!alertCount && <Text style={menuStyles.description}>No current notifications.</Text>}
             <Pressable accessibilityRole="button" onPress={() => goTo('Alerts')} style={menuStyles.viewAll}><Text style={menuStyles.viewAllText}>View all</Text></Pressable>
           </ScrollView>}

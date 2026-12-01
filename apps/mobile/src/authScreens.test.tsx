@@ -74,6 +74,23 @@ afterEach(() => {
 });
 
 describe('signup terms', () => {
+  it('submits a pasted international number with an eight-character password', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ status: 'verify-email', email: 'test@example.test' }), { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    state.values[0] = {
+      firstName: 'Test', lastName: 'User', email: 'test@example.test', phone: '+63 917 555 0100',
+      hatcheryId: 'camiguin-sagay', requestedRole: 'operator',
+      address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Main St' },
+      password: '12345678', confirmPassword: '12345678', termsAccepted: true,
+    };
+    const navigation = { replace: vi.fn() } as unknown as Parameters<typeof SignUpScreen>[0]['navigation'];
+    const screen = SignUpScreen({ navigation, route: { key: 'signup', name: 'SignUp' } });
+    find(screen, (element) => element.props.label === 'Sign up')?.props.onPress?.();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ phone: '+639175550100', password: '12345678' });
+    vi.unstubAllGlobals();
+  });
+
   it('requires agreement from the checkbox or dialog and allows withdrawing it', () => {
     const navigation = {} as Parameters<typeof SignUpScreen>[0]['navigation'];
     const renderSignup = () => {

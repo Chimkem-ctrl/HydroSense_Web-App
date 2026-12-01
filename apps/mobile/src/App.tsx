@@ -53,8 +53,8 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 const authenticatedBackgrounds: Record<ThemeMode, number> = {
-  light: require('../../web/public/assets/images/manager bg light app (1).png'),
-  dark: require('../../web/public/assets/images/manager bg app.png'),
+  light: require('../../web/public/assets/images/manager bg light web.png'),
+  dark: require('../../web/public/assets/images/manager bg.png'),
 };
 // Web needs screen detachment to hide inactive transparent tabs.
 if (Platform.OS === 'web') enableScreens(true);
@@ -243,7 +243,7 @@ function AppNavigation() {
   }, [pushError]);
   return <SplashGate ready={ready} hasUser={Boolean(user)}><View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colors.canvas }}>
     <BlurTargetView ref={blurTarget} style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]} pointerEvents="none">
-      {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.15 }] }]} accessible={false} />}
+      {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={StyleSheet.absoluteFill} accessible={false} />}
     </BlurTargetView>
     <BlurTargetContext.Provider value={blurTarget}>
     <NavigationContainer ref={navigationRef} onReady={() => setNavigationReady(true)} linking={linking} theme={{ ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme), colors: { ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme).colors, primary: colors.teal, background: user ? 'transparent' : colors.canvas, card: colors.surface, text: colors.ink, border: colors.border } }}>

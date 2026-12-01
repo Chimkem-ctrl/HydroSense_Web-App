@@ -145,7 +145,7 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
     setBusy(true);
     try {
       const phone = formatSignupPhone(phoneCountry, values.phone);
-      if (values.phone.trim() && !phone) throw new Error('Enter a valid national contact number for the selected country.');
+      if (values.phone.trim() && !phone) throw new Error('Enter a valid contact number for the selected country.');
       const result = await requestAccount(API_BASE_URL, API_KEY, { ...values, phone: phone ?? '' });
       if (result.status === 'verify-email') navigation.replace('VerifyEmail', { email: result.email });
       else navigation.replace('PendingApproval');

@@ -2,7 +2,7 @@ import { Children, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ panel: null as string | null, role: 'operator' as 'operator' | 'manager' | 'admin', mode: 'light' as 'light' | 'dark', width: 390, height: 844, headerLayout: { height: 67, rowY: 8, rowHeight: 48 }, insets: { top: 24, bottom: 34, left: 0, right: 0 }, platform: 'android', alerts: [] as Array<{ id: string; status: string; severity: string; parameter: string; value: string; threshold: string }>, chatThreads: [] as Array<{ unreadCount: number }>, chatError: false, queryOptions: [] as Array<{ queryKey: unknown[]; enabled?: boolean; refetchInterval?: number }>, tanksLoading: false, tanksError: null as Error | null, refetchTanks: vi.fn(), setPanel: vi.fn(), setTankId: vi.fn() }));
+const state = vi.hoisted(() => ({ panel: null as string | null, role: 'operator' as 'operator' | 'manager' | 'admin', mode: 'light' as 'light' | 'dark', width: 390, height: 844, headerLayout: { height: 67, rowY: 8, rowHeight: 48 }, insets: { top: 24, bottom: 34, left: 0, right: 0 }, platform: 'android', alerts: [] as Array<{ id: string; status: string; severity: string; parameter: string; value: string; threshold: string; createdAt: string }>, chatThreads: [] as Array<{ unreadCount: number }>, chatError: false, queryOptions: [] as Array<{ queryKey: unknown[]; enabled?: boolean; refetchInterval?: number }>, tanksLoading: false, tanksError: null as Error | null, refetchTanks: vi.fn(), setPanel: vi.fn(), setTankId: vi.fn() }));
 vi.mock('react', async (importOriginal) => {
   const react = await importOriginal<typeof import('react')>();
   return {
@@ -238,7 +238,7 @@ describe('account profile controls', () => {
     state.height = 420;
     state.insets = { top: 40, bottom: 28, left: 0, right: 0 };
     state.alerts = Array.from({ length: 20 }, (_, index) => ({
-      id: String(index), status: 'open', severity: 'warning', parameter: `Alert ${index}`, value: '1', threshold: '2',
+      id: String(index), status: 'open', severity: 'warning', parameter: `Alert ${index}`, value: '1', threshold: '2', createdAt: '2026-01-01T00:00:00Z',
     }));
     const menu = elements(HeaderToolbar(props), 'PaperMenu').find((item) => item.props.visible);
     const list = elements(menu, 'ScrollView')[0];
@@ -247,6 +247,18 @@ describe('account profile controls', () => {
     expect(anchorBottom + (menu?.props.style as { marginTop: number }).marginTop + state.insets.top + maxHeight + 2).toBeLessThanOrEqual(state.height - state.insets.bottom - 8);
     expect(elements(list, 'Text').some((item) => item.props.children === 'View all')).toBe(true);
     expect(elements(list, 'Pressable')).toHaveLength(21);
+  });
+
+  it('orders open notifications newest first without mutating the query data', () => {
+    state.panel = 'notifications';
+    state.alerts = [
+      { id: 'old', status: 'open', severity: 'warning', parameter: 'ph', value: '1', threshold: '2', createdAt: '2026-01-01T00:00:00Z' },
+      { id: 'new', status: 'open', severity: 'warning', parameter: 'temperature', value: '3', threshold: '2', createdAt: '2026-01-03T00:00:00Z' },
+    ];
+    const menu = elements(HeaderToolbar(props), 'PaperMenu').find((item) => item.props.visible);
+    const labels = elements(menu, 'Text').map((item) => Children.toArray(item.props.children as ReactNode).join(''));
+    expect(labels.indexOf('Temperature warning')).toBeLessThan(labels.indexOf('pH warning'));
+    expect(state.alerts.map((item) => item.id)).toEqual(['old', 'new']);
   });
 
   it('positions both menus below the measured header, including wrapped content', () => {

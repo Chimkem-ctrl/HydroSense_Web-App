@@ -79,6 +79,15 @@ function all(node: ReactNode): ReactElement<Props>[] {
 
 beforeEach(() => { state.values = []; state.index = 0; state.queries = []; state.role = 'manager'; state.data = {}; state.mutate.mockReset(); state.writeFile.mockReset(); state.share.mockReset(); state.openURL.mockReset(); });
 
+it('shows admin accounts without a chat control', () => {
+  state.role = 'admin';
+  state.data['admin-users'] = [{ id: 'admin', name: 'Admin User', email: 'admin@example.test', role: 'admin' }];
+  state.data['pending-accounts'] = [];
+  const card = find(UsersScreen(), (element) => element.type === 'Card' && element.props.title === 'Admin Accounts');
+  expect(find(card, (element) => element.type === 'Text' && element.props.children === 'Admin User')).toBeDefined();
+  expect(all(card).some((element) => /chat/i.test(element.props.accessibilityLabel ?? element.props.label ?? ''))).toBe(false);
+});
+
 it('places profile phone and email on separate consecutive rows', () => {
   const card = find(ProfileScreen(), (element) => element.type === 'Card' && element.props.title === 'Contact Details & Assignment');
   const children = Children.toArray(card?.props.children).filter(isValidElement<Props>);

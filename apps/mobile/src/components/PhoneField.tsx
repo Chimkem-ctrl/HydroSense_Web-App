@@ -39,7 +39,7 @@ export function PhoneField({ label, value, country, onChange, onCountryChange, a
       </Pressable>
       <TextInput accessibilityLabel={label} style={[ui.input, { flex: 1, minWidth: 0, borderWidth: 0, backgroundColor: 'transparent' }, auth && { color: authColors.ink, paddingHorizontal: uiScale.spacing[2] }]} value={value} onChangeText={onChange}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        placeholder="National number" placeholderTextColor={auth ? authColors.placeholder : colors.muted} keyboardType="phone-pad" autoComplete="tel-national" />
+        placeholder="National or international number" placeholderTextColor={auth ? authColors.placeholder : colors.muted} keyboardType="phone-pad" autoComplete="tel-national" />
     </View>
       <GlassDialog visible={open} onDismiss={() => setOpen(false)}>
         <Dialog.Title style={{ marginTop: 24 }}>Select Country</Dialog.Title>

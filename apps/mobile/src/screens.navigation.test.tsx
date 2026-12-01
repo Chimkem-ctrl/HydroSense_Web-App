@@ -154,6 +154,20 @@ it('shows completion actions only for pending calibration schedules', async () =
   expect(nodes.some((node) => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.includes(' by Technician'))).toBe(true);
 });
 
+it('places DO sensor control after the other calibration cards', () => {
+  const nodes = elements(CalibrationAndMaintenanceScreen());
+  const thresholds = nodes.findIndex((node) => node.type === 'Card' && node.props.title === 'Measurement Thresholds');
+  const control = nodes.findIndex((node) => typeof node.type === 'function' && node.type.name === 'DoSensorControlCard');
+  expect(thresholds).toBeGreaterThan(-1);
+  expect(control).toBeGreaterThan(thresholds);
+  const component = nodes[control];
+  const card = (component.type as (props: { tankId: string }) => ReactNode)({ tankId: 'tank' });
+  const cardNodes = elements(card);
+  expect(cardNodes.some((node) => node.props.label === 'Salinity (PPM)' || node.props.label === 'Set salinity')).toBe(false);
+  expect(cardNodes.some((node) => node.props.label === 'Zero calibration')).toBe(true);
+  expect(cardNodes.some((node) => node.props.label === '100% calibration')).toBe(true);
+});
+
 it('sends mobile calibration calendar dates and rejects invalid dates', async () => {
   state.selectedTank = { id: 'tank', name: 'Tank 01', site: 'Sagay', deviceId: 'device', rearingStartDate: '2020-01-01' };
   state.values = ['ph', 'Buffer', '6.8', '7', '2026-01-01', '2026-02-01'];

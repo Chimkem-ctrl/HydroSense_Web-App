@@ -425,7 +425,7 @@ export function AlertsScreen({ navigation }: Props<'Alerts'>) {
     .filter((alert) => statusFilter === 'all' || alert.status === statusFilter)
     .filter((alert) => severityFilter === 'all' || alert.severity === severityFilter)
     .filter((alert) => parameterFilter === null || alertParameterKey(alert.parameter) === parameterFilter)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   const pageCount = Math.max(1, Math.ceil(rows.length / 5));
   const currentPage = Math.min(page, pageCount);
   const firstPage = Math.max(1, Math.min(currentPage - 1, pageCount - 2));
@@ -930,8 +930,6 @@ const deviceCommandLabels: Record<DeviceCommandType, string> = {
 function DoSensorControlCard({ tankId }: { tankId: string }) {
   const { colors } = useTheme();
   const queryClient = useQueryClient();
-  const [salinity, setSalinity] = useState('0');
-  const [error, setError] = useState('');
   const query = useQuery({
     queryKey: ['device-commands', tankId],
     queryFn: () => api.listDeviceCommands(tankId),
@@ -942,7 +940,7 @@ function DoSensorControlCard({ tankId }: { tankId: string }) {
     },
   });
   const send = useMutation({
-    mutationFn: (command: { type: DeviceCommandType; value?: number }) => api.sendDeviceCommand({ tankId, ...command }),
+    mutationFn: (command: { type: Exclude<DeviceCommandType, 'do_salinity'> }) => api.sendDeviceCommand({ tankId, ...command }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['device-commands', tankId] }),
   });
   const latest = query.data?.[0];
@@ -950,30 +948,18 @@ function DoSensorControlCard({ tankId }: { tankId: string }) {
     Date.now() - Date.parse(latest.createdAt) < 2 * 60 * 1000;
   const busy = send.isPending || Boolean(open);
 
-  function run(type: DeviceCommandType, value?: number) {
-    Alert.alert('Send command', `Send "${deviceCommandLabels[type]}${value !== undefined ? ` ${value} PPM` : ''}" to the DO sensor?`, [
+  function run(type: Exclude<DeviceCommandType, 'do_salinity'>) {
+    Alert.alert('Send command', `Send "${deviceCommandLabels[type]}" to the DO sensor?`, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Send', onPress: () => { setError(''); send.mutate({ type, value }); } },
+      { text: 'Send', onPress: () => send.mutate({ type }) },
     ]);
   }
 
-  function submitSalinity() {
-    const ppm = Number(salinity);
-    if (!salinity.trim() || !Number.isInteger(ppm) || ppm < 0 || ppm > 65535) {
-      setError('Salinity must be a whole number from 0 to 65535 PPM.');
-      return;
-    }
-    run('do_salinity', ppm);
-  }
-
-  return <Card title="DO Sensor Control">
+  return <Card title="DO Sensor Control" style={{ gap: uiScale.spacing[3] }}>
     <Text style={{ color: colors.muted }}>Commands are delivered through the cloud and run on the device within a few seconds.</Text>
     <Button label="Zero calibration" secondary disabled={!tankId || busy} onPress={() => run('do_calibrate_zero')} />
     <Button label="100% calibration" secondary disabled={!tankId || busy} onPress={() => run('do_calibrate_100')} />
-    <Field label="Salinity (PPM)" value={salinity} onChangeText={setSalinity} keyboardType="numeric" />
-    <Button label="Set salinity" secondary disabled={!tankId || busy} onPress={submitSalinity} />
-    {error && <Text style={{ color: colors.critical }}>{error}</Text>}
-    {send.isError && <Text style={{ color: colors.critical }}>{send.error.message}</Text>}
+    {send.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>{send.error.message}</Text>}
     {query.isError ? <StateMessage message="Could not load command status." /> : !latest ? <Text style={{ color: colors.muted }}>No commands sent yet.</Text> : (
       <Text style={{ color: colors.ink }}>
         {deviceCommandLabels[latest.type]}{latest.value !== null ? ` (${latest.value} PPM)` : ''}: {latest.status}{latest.message ? ` — ${latest.message}` : ''}
@@ -1060,7 +1046,6 @@ export function CalibrationAndMaintenanceScreen() {
         })}
       </Card>
     )}
-    {canCalibrate && <DoSensorControlCard tankId={tankId} />}
     <Card title="Measurement Thresholds">
       <Text style={{ color: colors.muted }}>Reference values only. Use Log calibration to record sensor calibration.</Text>
       {thresholdsQuery.isLoading ? <StateMessage message="Loading thresholds…" loading /> : thresholdsQuery.isError ? <><StateMessage message="Could not load thresholds." /><Button label="Retry" secondary onPress={() => void thresholdsQuery.refetch()} /></> : (['temperature', 'do', 'ph'] as const).map((param) => {
@@ -1075,6 +1060,7 @@ export function CalibrationAndMaintenanceScreen() {
         </View>;
       })}
     </Card>
+    {canCalibrate && <DoSensorControlCard tankId={tankId} />}
   </Page>;
 }
 

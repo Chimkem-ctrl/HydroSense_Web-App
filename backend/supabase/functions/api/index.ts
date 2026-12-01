@@ -148,7 +148,8 @@ Deno.serve(async (request) => {
           typeof body.password !== "string" || body.password.length < 8 ||
           !["camiguin-sagay", "camiguin-benoni"].includes(body.hatcheryId) ||
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) ||
-          !/^[+()\d\s.-]{7,20}$/.test(body.phone.trim())) {
+          !/^\+?[\d()\s.-]+$/.test(body.phone.trim()) ||
+          body.phone.replace(/\D/g, "").length < 7 || body.phone.replace(/\D/g, "").length > 15) {
         return json({ error: "Complete all required fields with valid contact details and a password of at least 8 characters." }, 400);
       }
       const address = body.address;

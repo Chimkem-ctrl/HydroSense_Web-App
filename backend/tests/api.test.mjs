@@ -439,6 +439,12 @@ test('signup requests email verification and stores profile metadata for the aut
   for (const role of [undefined, '', 'superuser']) {
     assert.equal((await app.request('/v1/auth/signup', 'POST', { ...signupBody, requestedRole: role })).status, 400);
   }
+  for (const phone of ['+639175550100', '09175550100']) {
+    assert.equal((await app.request('/v1/auth/signup', 'POST', { ...signupBody, phone, password: '12345678' })).status, 201);
+  }
+  for (const fields of [{ phone: '' }, { phone: '123' }, { phone: '-------' }, { phone: '12+3456789' }, { password: '1234567' }, { firstName: ' ' }]) {
+    assert.equal((await app.request('/v1/auth/signup', 'POST', { ...signupBody, ...fields })).status, 400);
+  }
   assert.equal((await app.request('/v1/auth/signup', 'POST', {})).status, 400);
 });
 

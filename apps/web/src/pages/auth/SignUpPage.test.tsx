@@ -85,9 +85,34 @@ describe('signup phone fields', () => {
     fillRequiredFields();
     fireEvent.change(screen.getByLabelText('Contact number', { exact: true }), { target: { value: '123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
-    expect(await screen.findByText('Enter a valid national contact number for the selected country.')).toBeInTheDocument();
+    expect(await screen.findByText('Enter a valid contact number for the selected country.')).toBeInTheDocument();
     expect(signUp).not.toHaveBeenCalled();
   }, 15000);
+
+  it('submits a pasted international number with an eight-character password', async () => {
+    const signUp = vi.spyOn(authService, 'signUp').mockResolvedValue({
+      status: 'verify-email', redirectPath: '/verify-email', email: 'test@example.test',
+    });
+    render(<MemoryRouter><SignUpPage /></MemoryRouter>);
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText('Contact number', { exact: true }), { target: { value: '+63 917 555 0100' } });
+    fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: '12345678' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: '12345678' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    await waitFor(() => expect(signUp).toHaveBeenCalledWith(expect.objectContaining({ phone: '+639175550100', password: '12345678' })));
+  }, 15000);
+
+  it('rejects a seven-character password even when the phone is valid', () => {
+    const signUp = vi.spyOn(authService, 'signUp');
+    render(<MemoryRouter><SignUpPage /></MemoryRouter>);
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText('Contact number', { exact: true }), { target: { value: '09175550100' } });
+    fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: '1234567' } });
+    fireEvent.change(screen.getByLabelText('Confirm password'), { target: { value: '1234567' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    expect(screen.getByText('Use at least 8 characters.')).toBeInTheDocument();
+    expect(signUp).not.toHaveBeenCalled();
+  });
 
   it('renders the terms dialog outside the scrollable auth card', () => {
     render(<MemoryRouter><SignUpPage /></MemoryRouter>);

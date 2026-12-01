@@ -32,7 +32,7 @@ function validate(values: SignUpValues, phoneCountry: PhoneCountryCode) {
   if (!values.firstName.trim()) errors.firstName = 'First name is required.';
   if (!values.lastName.trim()) errors.lastName = 'Last name is required.';
   if (!values.phone.trim()) errors.phone = 'Contact number is required.';
-  else if (!formatSignupPhone(phoneCountry, values.phone)) errors.phone = 'Enter a valid national contact number for the selected country.';
+  else if (!formatSignupPhone(phoneCountry, values.phone)) errors.phone = 'Enter a valid contact number for the selected country.';
   if (!values.email.trim()) errors.email = 'Email is required.';
   else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())) {
     errors.email = 'Enter a valid email address.';

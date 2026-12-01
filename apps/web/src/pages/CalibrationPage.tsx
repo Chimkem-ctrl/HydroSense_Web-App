@@ -26,8 +26,6 @@ const commandLabels: Record<DeviceCommandType, string> = {
 
 function DoSensorControl({ tankId }: { tankId: string }) {
   const queryClient = useQueryClient();
-  const [salinity, setSalinity] = useState('0');
-  const [error, setError] = useState('');
   const query = useQuery({
     queryKey: ['device-commands', tankId],
     queryFn: () => api.listDeviceCommands(tankId),
@@ -38,7 +36,7 @@ function DoSensorControl({ tankId }: { tankId: string }) {
     },
   });
   const send = useMutation({
-    mutationFn: (command: { type: DeviceCommandType; value?: number }) => api.sendDeviceCommand({ tankId, ...command }),
+    mutationFn: (command: { type: Exclude<DeviceCommandType, 'do_salinity'> }) => api.sendDeviceCommand({ tankId, ...command }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['device-commands', tankId] }),
   });
   const latest = query.data?.[0];
@@ -46,19 +44,9 @@ function DoSensorControl({ tankId }: { tankId: string }) {
     Date.now() - Date.parse(latest.createdAt) < 2 * 60 * 1000;
   const busy = send.isPending || Boolean(open);
 
-  function run(type: DeviceCommandType, value?: number) {
-    if (!window.confirm(`Send "${commandLabels[type]}${value !== undefined ? ` ${value} PPM` : ''}" to the DO sensor?`)) return;
-    setError('');
-    send.mutate({ type, value });
-  }
-
-  function submitSalinity() {
-    const ppm = Number(salinity);
-    if (!salinity.trim() || !Number.isInteger(ppm) || ppm < 0 || ppm > 65535) {
-      setError('Salinity must be a whole number from 0 to 65535 PPM.');
-      return;
-    }
-    run('do_salinity', ppm);
+  function run(type: Exclude<DeviceCommandType, 'do_salinity'>) {
+    if (!window.confirm(`Send "${commandLabels[type]}" to the DO sensor?`)) return;
+    send.mutate({ type });
   }
 
   return (
@@ -67,15 +55,10 @@ function DoSensorControl({ tankId }: { tankId: string }) {
         <h2 className="card-title">DO Sensor Control</h2>
         <p className="small muted dash-subtitle">Commands are delivered through the cloud and run on the device within a few seconds.</p>
       </header>
-      {error && <p className="state-error" role="alert">{error}</p>}
       {send.isError && <ErrorState error={send.error} />}
       <div className="dash-do-actions">
         <button type="button" className="button button-soft-action" disabled={!tankId || busy} onClick={() => run('do_calibrate_zero')}>Zero calibration</button>
         <button type="button" className="button button-soft-action" disabled={!tankId || busy} onClick={() => run('do_calibrate_100')}>100% calibration</button>
-        <div className="dash-do-salinity">
-          <label className="field">Salinity (PPM)<input type="number" min={0} max={65535} step={1} value={salinity} onChange={(event) => setSalinity(event.target.value)} /></label>
-          <button type="button" className="button button-soft-action" disabled={!tankId || busy} onClick={submitSalinity}>Set salinity</button>
-        </div>
       </div>
       <div className="dash-do-status" role="status">
         {query.isError ? <ErrorState error={query.error} onRetry={() => void query.refetch()} /> : !latest ? <p className="small muted">No commands sent yet.</p> : (
@@ -225,7 +208,6 @@ export default function CalibrationPage() {
               <p className="small muted dash-stat-caption">{soonestDueDate ? `Next due ${soonestDueDate}` : 'No pending calibration schedules'}</p>
             </div>
           </section>
-          <DoSensorControl tankId={tankId} />
           <div className="dash-after-grid stack">
             <ThresholdsPanel readOnly />
           </div>
@@ -244,6 +226,7 @@ export default function CalibrationPage() {
               </div>
             </div>
           </section>
+          <DoSensorControl tankId={tankId} />
         </>
       )}
       {isOperator && <div className="dash-after-grid stack"><ThresholdsPanel readOnly /></div>}

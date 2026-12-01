@@ -680,7 +680,7 @@ describe('themed dashboard routes', () => {
     expect(screen.getByText('2 mg/L')).toBeInTheDocument();
   });
 
-  it('orders acknowledged alerts by acknowledgement time, with missing times last', async () => {
+  it('orders acknowledged alerts by alert creation time', async () => {
     const now = Date.now();
     const newestAck = new Date(now - 60_000).toISOString();
     const olderAck = new Date(now - 120_000).toISOString();
@@ -693,10 +693,10 @@ describe('themed dashboard routes', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Acknowledged (3)' }));
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['8.2 pH', '8.1 pH', '8.3 pH']);
-    expect(rows[0].querySelector('time')).toHaveAttribute('datetime', newestAck);
+    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['8.3 pH', '8.1 pH', '8.2 pH']);
+    expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('—');
     expect(rows[1].querySelector('time')).toHaveAttribute('datetime', olderAck);
-    expect(within(rows[2]).getAllByRole('cell')[0]).toHaveTextContent('—');
+    expect(rows[2].querySelector('time')).toHaveAttribute('datetime', newestAck);
   });
 
   it('paginates alert history with arrows and resets when the page size changes', async () => {
@@ -1062,6 +1062,16 @@ describe('themed dashboard routes', () => {
     expect(status?.parentElement).toHaveClass('dash-calibration');
     expect(status?.parentElement).not.toBe(form?.parentElement);
     expect(status).toHaveClass('dash-calibration-summary');
+    const control = screen.getByRole('heading', { name: 'DO Sensor Control' }).closest('section')!;
+    expect(screen.queryByRole('heading', { name: 'Salinity' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Maintenance Checklist' }).closest('section')!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(control).queryByLabelText('Salinity (PPM)')).not.toBeInTheDocument();
+    expect(within(control).queryByRole('button', { name: 'Set salinity' })).not.toBeInTheDocument();
+    expect(within(control).getByRole('button', { name: '100% calibration' })).toBeInTheDocument();
+    const send = vi.spyOn(api, 'sendDeviceCommand');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(within(control).getByRole('button', { name: 'Zero calibration' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ tankId: 'calibration-tank', type: 'do_calibrate_zero' }));
   });
 
   it('marks an overdue calibration done and removes it from the pending status', async () => {

@@ -122,6 +122,7 @@ describe('users and roles', () => {
     expect(within(adminAccounts).getByRole('columnheader', { name: 'Phone number' })).toBeInTheDocument();
     expect(within(adminAccounts).getByText('ADM-001')).toBeInTheDocument();
     expect(within(adminAccounts).getByText('+639175550999')).toBeInTheDocument();
+    expect(within(adminAccounts).queryByRole('columnheader', { name: 'Chat' })).not.toBeInTheDocument();
     expect(Array.from(document.querySelectorAll('.admin-users-panel h2')).map((heading) => heading.textContent))
       .toEqual(['Pending Requests', 'Admin Accounts', 'Team Accounts']);
   });
