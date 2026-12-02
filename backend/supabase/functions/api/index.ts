@@ -144,13 +144,18 @@ Deno.serve(async (request) => {
       if (!["operator", "manager", "admin"].includes(body.requestedRole)) {
         return json({ error: "Select a valid requested role." }, 400);
       }
-      if (required.some((key) => typeof body[key] !== "string" || !body[key].trim()) ||
-          typeof body.password !== "string" || body.password.length < 8 ||
-          !["camiguin-sagay", "camiguin-benoni"].includes(body.hatcheryId) ||
-          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) ||
-          !/^\+?[\d()\s.-]+$/.test(body.phone.trim()) ||
-          body.phone.replace(/\D/g, "").length < 7 || body.phone.replace(/\D/g, "").length > 15) {
-        return json({ error: "Complete all required fields with valid contact details and a password of at least 8 characters." }, 400);
+      const missing = required.find((key) => typeof body[key] !== "string" || !body[key].trim());
+      if (missing) return json({ error: `${missing} is required.` }, 400);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) return json({ error: "Enter a valid email address." }, 400);
+      const phoneDigits = body.phone.replace(/\D/g, "");
+      if (!/^\+?[\d()\s.-]+$/.test(body.phone.trim()) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+        return json({ error: "Enter a valid contact number." }, 400);
+      }
+      if (typeof body.password !== "string" || body.password.length < 8) {
+        return json({ error: "Use a password of at least 8 characters." }, 400);
+      }
+      if (!["camiguin-sagay", "camiguin-benoni"].includes(body.hatcheryId)) {
+        return json({ error: "Select a valid subscribed hatchery." }, 400);
       }
       const address = body.address;
       if (!address || address.country !== "PH" || typeof address.street !== "string" || !address.street.trim() ||
