@@ -908,10 +908,11 @@ describe('themed dashboard routes', () => {
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
     const profileDetails = container.querySelector('.profile-group-main .profile-details')!;
-    const phone = within(profileDetails as HTMLElement).getByText('Phone').parentElement!;
-    expect(phone).toHaveClass('profile-contact');
-    expect(phone.nextElementSibling).toHaveClass('profile-contact');
+    const contactGroup = container.querySelector('[aria-labelledby="profile-contact"]')!;
+    const phone = within(contactGroup as HTMLElement).getByText('Phone').parentElement!;
     expect(phone.nextElementSibling).toHaveTextContent('Email');
+    expect(within(profileDetails as HTMLElement).queryByText('Phone')).not.toBeInTheDocument();
+    expect(screen.queryByText('Emergency Contact')).not.toBeInTheDocument();
     expect(Array.from(container.querySelector('.profile-layout')!.children).map((child) => child.id || 'profile-settings'))
       .toEqual(['profile', 'profile-settings', ...(role === 'operator' ? [] : ['esp32-setup'])]);
     const settings = container.querySelector('.profile-layout > .profile-settings')!;

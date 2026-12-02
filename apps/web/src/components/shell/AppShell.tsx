@@ -186,13 +186,16 @@ export function AppShell() {
   const nextAlertNotification = unreadAlertNotifications[0];
   const notifiedAlertIds = new Set(unreadAlertNotifications.map((notification) => notification.alertId));
   const otherOpenAlerts = openAlerts.filter((alert) => !notifiedAlertIds.has(alert.id));
-  const pendingCount = role === 'admin' ? (pendingRequests.data ?? []).filter((request) => hatchery === 'all' || Boolean(request.hatcheryId && hatcheryId(request.hatcheryId) === hatchery)).length : 0;
+  const visiblePendingRequests = role === 'admin' ? (pendingRequests.data ?? []).filter((request) => hatchery === 'all' || Boolean(request.hatcheryId && hatcheryId(request.hatcheryId) === hatchery)) : [];
+  const pendingCount = visiblePendingRequests.length;
+  const newestPendingTime = visiblePendingRequests.reduce((newest, request) => (Date.parse(request.createdAt) || 0) > (Date.parse(newest) || 0) ? request.createdAt : newest, '');
   const alertCount = openAlerts.length + pendingCount;
   const visibleExportNotifications = exportNotifications.filter((notification) => notification.userId === user.id);
   const orderedNotifications = [
     ...unreadAlertNotifications.map((item) => ({ kind: 'alertNotification' as const, item, time: item.observedAt })),
     ...otherOpenAlerts.map((item) => ({ kind: 'openAlert' as const, item, time: item.createdAt })),
     ...visibleExportNotifications.map((item) => ({ kind: 'export' as const, item, time: item.createdAt })),
+    ...(pendingCount > 0 ? [{ kind: 'pending' as const, item: pendingCount, time: newestPendingTime }] : []),
   ].sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
   const notificationCount = otherOpenAlerts.length + pendingCount + unreadAlertNotifications.length + visibleExportNotifications.length;
   const unreadMessages = (chatThreads.data ?? []).reduce((total, thread) => total + thread.unreadCount, 0);
@@ -279,13 +282,15 @@ export function AppShell() {
                       <button type="button" className="notification-dismiss" aria-label="Dismiss activity logs export notification" onClick={() => setExportNotifications((current) => current.filter((item) => item.id !== notification.id))}><X size={16} aria-hidden="true" /></button>
                     </li>;
                     }
+                    if (entry.kind === 'pending') {
+                      return <li key="pending-requests"><Link to="/admin/users" className="notification-item"><UserRound size={18} className="notification-icon notification-icon-info" aria-hidden="true" /><span><strong>{pendingCount} pending account {pendingCount === 1 ? 'request' : 'requests'}</strong><small>Review in Users &amp; Roles</small></span></Link></li>;
+                    }
                     const alert = entry.item;
                     return <li key={`alert-${alert.id}`}><Link to="/alerts" className="notification-item">
                       <AlertTriangle size={18} className={`notification-icon notification-icon-${alert.severity}`} aria-hidden="true" />
                       <span><strong>{formatMeasuredParameterLabel(alert.parameter)} {alert.severity}</strong><small>{alert.value} · {alert.threshold} · {formatManilaDateTime(alert.createdAt)}</small></span>
                     </Link></li>;
                   })}
-                  {pendingCount > 0 && <li><Link to="/admin/users" className="notification-item"><UserRound size={18} className="notification-icon notification-icon-info" aria-hidden="true" /><span><strong>{pendingCount} pending account {pendingCount === 1 ? 'request' : 'requests'}</strong><small>Review in Users &amp; Roles</small></span></Link></li>}
                   {notificationCount === 0 && <li className="notification-empty">No current notifications.</li>}
                 </ul>
                 <Link to="/alerts" className="notification-view-all">View all</Link>

@@ -135,15 +135,13 @@ export default function ProfilePage() {
                   <div><dt>Position</dt><dd>{user.position || 'N/A'}</dd></div>
                   <div><dt>Address</dt><dd>{user.address || 'N/A'}</dd></div>
                   <div id="security" className="profile-security"><dt>Change Password</dt><dd><button className="button" type="button" onClick={() => { setShowCurrentPassword(false); setShowNewPassword(false); setShowConfirmPassword(false); setPasswordSuccess(false); setPasswordOpen(true); }}>Change password</button>{passwordSuccess && <p role="status">Password changed successfully.</p>}</dd></div>
-                  <div className="profile-contact"><dt>Phone</dt><dd>{user.phone || 'N/A'}</dd></div>
-                  <div className="profile-contact"><dt>Email</dt><dd>{user.email || 'N/A'}</dd></div>
                 </dl>
               </section>
-              <section className="profile-group" aria-labelledby="profile-emergency">
-                <h3 id="profile-emergency">Emergency Contact</h3>
+              <section className="profile-group" aria-labelledby="profile-contact">
+                <h3 id="profile-contact">Contact</h3>
                 <dl className="profile-details">
-                  <div><dt>Name</dt><dd>{user.emergencyContactName || 'N/A'}</dd></div>
-                  <div><dt>Phone</dt><dd>{user.emergencyContactPhone || 'N/A'}</dd></div>
+                  <div><dt>Phone</dt><dd>{user.phone || 'N/A'}</dd></div>
+                  <div><dt>Email</dt><dd>{user.email || 'N/A'}</dd></div>
                 </dl>
               </section>
               <section className="profile-group" aria-labelledby="profile-account">
