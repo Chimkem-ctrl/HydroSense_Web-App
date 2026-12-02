@@ -1,7 +1,7 @@
 import type { ChangeEvent } from 'react';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, SIGNUP_TERMS, addressBarangays, addressCities, formatSignupAddress, formatSignupPhone } from '@hydrosense/shared';
+import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, SIGNUP_TERMS, addressBarangays, addressCities, formatSignupAddress, formatSignupPhone, signupErrorMessage } from '@hydrosense/shared';
 import type { PhoneCountryCode } from '@hydrosense/shared';
 import { Link, useNavigate } from 'react-router-dom';
 import AuthSplitLayout from '../../components/auth/AuthSplitLayout';
@@ -69,6 +69,7 @@ export default function SignUpPage() {
       });
     },
   });
+  const signupError = signupErrorMessage(form.statusMessage);
 
   return (
     <AuthSplitLayout
@@ -233,7 +234,10 @@ export default function SignUpPage() {
         <PrimaryButton type="submit" loading={form.isSubmitting} disabled={!form.values.termsAccepted} className="signup-submit">
           Sign up
         </PrimaryButton>
-        {form.statusMessage && <p className="form-status" role="alert">{form.statusMessage}</p>}
+        {form.statusMessage && <p className="form-status" role="alert">
+          {signupError.message}
+          {signupError.detail && <><br /><small>{signupError.detail}</small></>}
+        </p>}
       </form>
       <p className="auth-split-footer">
         Already a member? <Link to="/signin">Sign in here</Link>

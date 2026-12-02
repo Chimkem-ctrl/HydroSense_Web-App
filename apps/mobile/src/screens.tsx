@@ -21,11 +21,13 @@ import {
   activityLogCsvRows,
   activityInHatchery,
   buildReport,
+  chartPalette,
   calculateTrendStatistics,
   can,
   comparisonStatistics,
   countMissingSamples,
   formatManilaDateTime,
+  formatTankName,
   formatMeasuredParameterLabel,
   formatParameter,
   generateReportId,
@@ -566,7 +568,8 @@ export function AlertDetailScreen({ route }: RootProps<'AlertDetail'>) {
 }
 
 export function TrendsScreen() {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  const palette = chartPalette[mode];
   const { user } = useSession();
   const { tanks, tankId, setTankId, isLoading: tanksLoading, error: tanksError, refetch: refetchTanks } = useTankSelection();
   const [days, setDays] = useState(1);
@@ -637,7 +640,7 @@ export function TrendsScreen() {
   }
   const exportDisabled = exporting || !validRange || readings.isLoading || readings.isError || !rows.length || Boolean(readings.data?.truncated);
   return <Page>
-    <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `Showing trends for ${hatcheryLabel(selectedTank.site)} · ${selectedTank.name}.` : 'Select a location and tank to view trends.'}>Trends</Title>
+    <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `Showing data for ${hatcheryLabel(selectedTank.site)} · ${formatTankName(selectedTank.name)}.` : 'Select a location and tank to view trends.'}>Trends</Title>
     <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => setChooseTrendExport(true)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
     <GlassDialog solid visible={chooseTrendExport} onDismiss={() => setChooseTrendExport(false)}>
       <Dialog.Title style={{ color: colors.ink }}>Choose trend parameter</Dialog.Title>
@@ -676,7 +679,7 @@ export function TrendsScreen() {
           <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>Safe range: {safeRange(parameter)}</Text>
           <TrendChart readings={rows} parameter={parameter} />
           {metricGrid([['Latest', `${number(stat.latest)} ${parameter.unit}`], ['Min / max', `${number(stat.minimum)} / ${number(stat.maximum)}`], ['Mean', number(stat.mean)], ['In range', stat.percentInRange === null ? '—' : `${number(stat.percentInRange, 1)}%`]])}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[3] }}>{[['In-range reading', colors.teal], ['Out-of-range reading', colors.critical], ['Safe range', colors.normal], ['Overnight', colors.teal], ['Offline gap', colors.muted]].map(([label, color]) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[1] }}><View style={{ width: 10, height: 8, borderRadius: label === 'Out-of-range reading' ? uiScale.radius.pill : 2, backgroundColor: color, opacity: label === 'Overnight' || label === 'Offline gap' ? 0.4 : 1 }} /><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{label}</Text></View>)}</View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[3] }}>{[['In-range reading', palette.inRange], ['Out-of-range reading', palette.outOfRange], ['Safe range', palette.safeRange], ['Overnight', palette.overnight], ['Offline gap', palette.offlineGap]].map(([label, color]) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[1] }}><View style={{ width: 10, height: 8, borderRadius: label === 'Out-of-range reading' ? uiScale.radius.pill : 2, backgroundColor: color, opacity: label === 'Overnight' || label === 'Offline gap' ? 0.4 : 1 }} /><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{label}</Text></View>)}</View>
           {stat.invalidReadings > 0 && <Text style={{ color: colors.warning }}>{stat.invalidReadings} invalid readings excluded. Check probe.</Text>}
         </Card>;
       })}

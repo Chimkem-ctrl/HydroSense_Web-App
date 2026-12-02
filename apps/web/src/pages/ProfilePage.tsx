@@ -157,8 +157,8 @@ export default function ProfilePage() {
           </>}
         </section>
 
-        <div className="profile-settings">
-          <section id="alerts" className="card glass profile-preferences" aria-labelledby="alerts-title">
+        <div className={`card glass profile-settings${role === 'operator' ? ' profile-settings-full' : ''}`}>
+          <section id="alerts" className="profile-preferences" aria-labelledby="alerts-title">
             <div className="profile-panel-heading"><h2 id="alerts-title">Alert Notifications</h2></div>
             <div className="profile-alert-row">
               <p className="small muted">Push alerts are available in the Android app when notifications are enabled.</p>

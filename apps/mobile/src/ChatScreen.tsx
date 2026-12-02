@@ -185,7 +185,7 @@ export function ChatScreen() {
           if (last) markRead.mutate({ id: selected, messageId: last.id });
         })}
         {team ? <Text style={styles.notice}>Previous Team conversations are read-only. Search for a contact to start a private chat.</Text>
-          : !thread.chatEnabled && <Text accessibilityRole="alert" style={styles.notice}>Chat sending is disabled for your account. You can still read existing messages.</Text>}
+          : !thread.chatEnabled && user?.role !== 'admin' && <Text accessibilityRole="alert" style={styles.notice}>Chat sending is disabled for your account. You can still read existing messages.</Text>}
         {send.isPaused && <Text accessibilityLiveRegion="polite" style={styles.notice}>Waiting for a connection to send your message.</Text>}
         {send.isError && error(send.error.message)}
         {!team && <View style={[styles.composer, inputFocused && styles.focused]}>

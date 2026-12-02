@@ -3,7 +3,7 @@ import { FlatList, Linking, Pressable, ScrollView, Text, TextInput, View, useWin
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { Dialog } from 'react-native-paper';
 import { Check, ChevronDown, Eye, EyeOff } from 'lucide-react-native';
-import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, SIGNUP_TERMS, addressBarangays, addressCities, formatSignupPhone } from '@hydrosense/shared';
+import { ADDRESS_PROVINCES, EMPTY_SIGNUP_ADDRESS, SIGNUP_TERMS, addressBarangays, addressCities, formatSignupPhone, signupErrorMessage } from '@hydrosense/shared';
 import type { PhoneCountryCode } from '@hydrosense/shared';
 import type { RootStackParamList } from './navigation';
 import { Brand, Button, Card, createFormStyles, GlassDialog, Page } from './components/ui';
@@ -155,6 +155,7 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
       setBusy(false);
     }
   }
+  const signupError = signupErrorMessage(error);
   return <Page auth>
     <Card auth>
       <AuthIntro title="Let's Get Started" detail="Create a HydroSense account to monitor water quality and work with your hatchery team." formTitle="Sign up" />
@@ -212,7 +213,8 @@ export function SignUpScreen({ navigation }: Props<'SignUp'>) {
         </Pressable>
         <Pressable accessibilityRole="button" onPress={() => setShowTerms(true)} style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: uiScale.spacing[2] }}><Text style={{ color: authColors.accent, fontWeight: '700' }}>Terms and Conditions</Text></Pressable>
       </View>
-      <Message text={error} />
+      <Message text={signupError.message} />
+      {signupError.detail && <Text style={{ color: colors.critical, fontSize: uiScale.type.caption }}>{signupError.detail}</Text>}
       <Button label={busy ? 'Submitting…' : 'Sign up'} disabled={busy || !values.termsAccepted} onPress={() => void submit()} />
       <Pressable accessibilityRole="link" accessibilityLabel="Already a member? Sign in here" disabled={busy} onPress={() => navigation.navigate('Login')} style={{ minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
         <Text style={{ color: authColors.muted, textAlign: 'center' }}>Already a member? <Text style={{ color: authColors.accent, fontWeight: '700' }}>Sign in here</Text></Text>

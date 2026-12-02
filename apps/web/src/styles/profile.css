@@ -3,8 +3,9 @@
 .profile-page .profile-card { grid-column: 1 / -1; }
 .profile-page .profile-card, .profile-page .profile-preferences { display: grid; align-content: start; gap: 16px; }
 .profile-page .profile-layout > *, .profile-page .profile-settings > section { min-width: 0; scroll-margin-top: 20px; }
-.profile-page .profile-settings { display: grid; grid-template-rows: max-content minmax(0, 1fr); align-content: stretch; gap: 12px; }
-.profile-page .profile-settings > section { align-content: space-between; }
+.profile-page .profile-settings { display: grid; align-content: start; gap: 16px; }
+.profile-page .profile-settings-full { grid-column: 1 / -1; }
+.profile-page .profile-settings > section + section { border-top: 1px solid var(--control-border); padding-top: 16px; }
 .profile-page .profile-summary { display: flex; align-items: center; gap: 14px; padding-bottom: 20px; border-bottom: 1px solid var(--control-border); }
 .profile-page .profile-avatar-wrap { position: relative; width: 72px; height: 72px; flex: 0 0 72px; }
 .profile-page .profile-avatar { width: 72px; height: 72px; margin: 0; font-size: 22px; }

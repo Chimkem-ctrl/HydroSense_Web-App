@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { Dispatch, SetStateAction } from 'react';
 import { CircleHelp, Download, FileDown, FileImage, FileSpreadsheet, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react';
 import { Bar, BarChart, Brush, CartesianGrid, Line, LineChart, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { can, DEFAULT_THRESHOLDS, formatManilaDateTime, getManilaDateString, isValidMeasurement, toCsv, trendCsvRows } from '@hydrosense/shared';
+import { can, chartPalette, DEFAULT_THRESHOLDS, formatManilaDateTime, formatTankName, getManilaDateString, isValidMeasurement, toCsv, trendCsvRows } from '@hydrosense/shared';
 import type { MeasuredParameter, Reading, Tank } from '@hydrosense/shared';
 import { useQuery } from '@tanstack/react-query';
 import { tierConfig } from '../app/config';
@@ -10,6 +10,8 @@ import { api } from '../app/api';
 import { useRole } from '../app/auth/RoleContext';
 import { useSelectedTank } from '../app/tank/TankContext';
 import { PageHeading } from '../components/common/PageHeading';
+import { Select } from '../components/common/Select';
+import { hatcheryLabel } from '../services/authService';
 import { EmptyState, ErrorState, LoadingState, StaleQueryState } from '../components/common/States';
 import { calculateTrendStatistics, chartTimeDomain, comparisonStatistics, dailyTicks, gapRanges, nightRanges, parameterValue, prepareParameterRows, prepareTrendRows, rearingDay, sampleParameterReadings, threeHourTicks, trendYAxisDomain } from '@hydrosense/shared';
 import type { TrendParameter } from '@hydrosense/shared';
@@ -166,7 +168,7 @@ const TrendChartPlot = memo(function TrendChartPlot({ parameter, plottedRows, ni
     {plottedRows.length === 0 ? <EmptyState>No readings are available for this range.</EmptyState> : <ResponsiveContainer>
       <LineChart data={plottedRows} margin={{ top: 10, right: 12, bottom: 10, left: 0 }}>
         <CartesianGrid stroke="var(--control-border)" strokeDasharray="4 4" />
-        {nightWindows.filter((item) => item.x2 >= zoomFrom && item.x1 <= zoomTo).map((item) => <ReferenceArea key={`night-${item.x1}`} x1={item.x1} x2={item.x2} fill="var(--trend-reading)" fillOpacity={0.08} ifOverflow="hidden" />)}
+        {nightWindows.filter((item) => item.x2 >= zoomFrom && item.x1 <= zoomTo).map((item) => <ReferenceArea key={`night-${item.x1}`} x1={item.x1} x2={item.x2} fill="var(--trend-night)" fillOpacity={0.08} ifOverflow="hidden" />)}
         {(parameter.safeMin !== undefined || parameter.safeMax !== undefined) && <ReferenceArea y1={parameter.safeMin ?? yMin} y2={parameter.safeMax ?? yMax} ifOverflow="hidden" fill="var(--trend-safe)" fillOpacity={0.14} />}
         {gaps.filter((gap) => gap.x2 >= zoomFrom && gap.x1 <= zoomTo).map((gap) => <ReferenceArea key={`gap-${gap.x1}`} x1={gap.x1} x2={gap.x2} fill="var(--trend-gap)" fillOpacity={0.12} ifOverflow="hidden" />)}
         <XAxis dataKey="timestamp" type="number" scale="time" domain={[zoomFrom, zoomTo]} ticks={ticks.length > 1 ? ticks : undefined} tickCount={5} minTickGap={24} allowDataOverflow
@@ -198,7 +200,7 @@ const TrendChartPlot = memo(function TrendChartPlot({ parameter, plottedRows, ni
 });
 
 export default function TrendsPage() {
-  const { tankId } = useSelectedTank();
+  const { tankId, setTankId, tanks } = useSelectedTank();
   const { role } = useRole();
   const canExport = can(role, 'exportReports');
   const [range, setRange] = useState<Range>('24h');
@@ -294,7 +296,7 @@ export default function TrendsPage() {
         '--text-primary', '--text-secondary', '--control-border', '--ok', '--chart-night',
         '--critical-text', '--warn-text', '--glass-bg-strong', '--accent',
         '--frequency-warning', '--frequency-critical',
-        '--trend-reading', '--trend-out-of-range', '--trend-safe', '--trend-gap', '--trend-warning',
+        '--trend-reading', '--trend-out-of-range', '--trend-safe', '--trend-night', '--trend-gap', '--trend-warning',
       ].forEach((name) => clone.style.setProperty(name, styles.getPropertyValue(name)));
       clone.style.backgroundColor = styles.backgroundColor;
       clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
@@ -347,7 +349,7 @@ export default function TrendsPage() {
     try {
       const csvRows = [
         ['Hatchery', 'Tank', 'Date (PHT)', 'Warnings', 'Critical'],
-        ...Object.entries(alertCounts).sort(([left], [right]) => left.localeCompare(right)).map(([day, counts]) => [selectedTank?.site ?? '', selectedTank?.name ?? tankId ?? '', day, counts.warning, counts.critical]),
+        ...Object.entries(alertCounts).sort(([left], [right]) => left.localeCompare(right)).map(([day, counts]) => [selectedTank ? hatcheryLabel(selectedTank.site) : '', formatTankName(selectedTank?.name ?? tankId ?? ''), day, counts.warning, counts.critical]),
       ];
       downloadBlob(`hydrosense-alert-frequency-${range}.csv`, new Blob([toCsv(csvRows)], { type: 'text/csv;charset=utf-8' }));
       setExportMessage('Alert frequency CSV downloaded.');
@@ -358,17 +360,21 @@ export default function TrendsPage() {
 
   return (
     <div className="stack trends-screen">
+      <style>{Object.entries(chartPalette).map(([mode, palette]) => `[data-theme="${mode}"] .trends-screen { --trend-reading: ${palette.inRange}; --trend-out-of-range: ${palette.outOfRange}; --trend-safe: ${palette.safeRange}; --trend-night: ${palette.overnight}; --trend-gap: ${palette.offlineGap}; }`).join('\n')}</style>
       <PageHeading
         title="Trends"
-        description={selectedTank ? `Showing trends for ${selectedTank.site} · ${selectedTank.name}.` : 'Select a location and tank to view trends.'}
+        description={selectedTank ? `Showing data for ${hatcheryLabel(selectedTank.site)} · ${formatTankName(selectedTank.name)}.` : 'Select a location and tank to view trends.'}
       />
+      <div className="trends-tank-controls">
+        <Select aria-label="Select tank" value={tankId} onChange={(event) => setTankId(event.target.value)}>{tanks.map((tank) => <option key={tank.id} value={tank.id}>{formatTankName(tank.name)}</option>)}</Select>
+        {canExport && <button className="icon-button trends-tank-export" type="button" aria-label="Export report" title="Export report" onClick={() => window.print()}><FileDown size={18} aria-hidden="true" /></button>}
+      </div>
       <div className="trends-toolbar">
         <div className="tabs" role="group" aria-label="Trend range">
           {([['24h', '24 hours', 1], ['7d', '7 days', 7], ['cycle', 'Full cycle', 21], ['custom', 'Custom', 0]] as const).map(([value, label, days]) => (
             <button type="button" className="tab" aria-pressed={range === value} disabled={days > tierConfig.retentionDays} key={value} onClick={() => setRange(value)}>{label}</button>
           ))}
         </div>
-        {canExport && <button className="button button-primary button-soft-action trends-export-button" type="button" onClick={() => window.print()}><FileDown size={18} aria-hidden="true" />Export report</button>}
       </div>
       {range === 'custom' && <div className="trends-custom-range">
         <label className="field">From<input type="date" value={customFrom} min={getManilaDateString(new Date(Date.now() - Math.max(0, tierConfig.retentionDays - 1) * 86_400_000))} max={customTo} onChange={(event) => { if (event.target.value) setCustomFrom(event.target.value); }} /></label>

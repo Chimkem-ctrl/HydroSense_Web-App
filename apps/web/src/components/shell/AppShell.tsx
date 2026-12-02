@@ -183,7 +183,7 @@ export function AppShell() {
   const criticalAlerts = openAlerts.filter((alert) => alert.severity === 'critical');
   const unreadAlertNotifications = [...(alertNotifications.data ?? [])]
     .sort((a, b) => (Date.parse(b.observedAt) || 0) - (Date.parse(a.observedAt) || 0));
-  const nextAlertNotification = unreadAlertNotifications[0];
+  const nextAlertNotification = unreadAlertNotifications.find((notification) => notification.severity !== 'critical');
   const notifiedAlertIds = new Set(unreadAlertNotifications.map((notification) => notification.alertId));
   const otherOpenAlerts = openAlerts.filter((alert) => !notifiedAlertIds.has(alert.id));
   const pendingCount = role === 'admin' ? (pendingRequests.data ?? []).filter((request) => hatchery === 'all' || Boolean(request.hatcheryId && hatcheryId(request.hatcheryId) === hatchery)).length : 0;
@@ -269,7 +269,8 @@ export function AppShell() {
                       return <li key={`notification-${notification.id}`}><Link to="/alerts" state={notification.delayed ? { showResolvedAlerts: true } : { showOpenAlerts: true }} className="notification-item" onClick={() => selectAlertTank(notification.tankId)}>
                       <AlertTriangle size={18} className={`notification-icon notification-icon-${notification.severity}`} aria-hidden="true" />
                       <span><strong>{notification.delayed ? 'Delayed ' : ''}{formatMeasuredParameterLabel(notification.parameter)} {notification.severity}</strong><small>{allTanks.data?.find((tank) => tank.id === notification.tankId)?.name ?? 'Tank unavailable'} · {notification.value} · {notification.threshold} · {formatManilaDateTime(notification.observedAt)} PHT</small></span>
-                    </Link></li>;
+                    </Link>{notification.severity === 'critical' && <button type="button" className="notification-dismiss" aria-label="Dismiss critical alert notification" disabled={dismissAlertNotification.isPending} onClick={() => dismissAlertNotification.mutate(notification.id)}><X size={16} aria-hidden="true" /></button>}
+                    {notification.severity === 'critical' && dismissAlertNotification.isError && <p role="alert">Could not dismiss this notification. Please try again.</p>}</li>;
                     }
                     if (entry.kind === 'export') {
                       const notification = entry.item;

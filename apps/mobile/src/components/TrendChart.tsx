@@ -1,11 +1,12 @@
 import { Text, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect, Text as SvgText } from 'react-native-svg';
-import { chartTimeDomain, gapRanges, nightRanges, prepareParameterRows, prepareTrendRows, sampleParameterReadings, trendYAxisDomain } from '@hydrosense/shared';
+import { chartPalette, chartTimeDomain, gapRanges, nightRanges, prepareParameterRows, prepareTrendRows, sampleParameterReadings, trendYAxisDomain } from '@hydrosense/shared';
 import type { Reading, TrendParameter } from '@hydrosense/shared';
 import { uiScale, useTheme } from '../theme';
 
 export function TrendChart({ readings, parameter, expanded = false }: { readings: Reading[]; parameter: TrendParameter; expanded?: boolean }) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
+  const palette = chartPalette[mode];
   const rows = prepareTrendRows(readings).rows;
   const plotted = prepareParameterRows(sampleParameterReadings(rows, parameter.key), parameter.key);
   const points = plotted.flatMap((row) => {
@@ -40,16 +41,16 @@ export function TrendChart({ readings, parameter, expanded = false }: { readings
   }).format(new Date(time));
   return <View accessible accessibilityLabel={`${parameter.title} trend chart. ${points.length} plotted readings. Safe range, overnight periods and gaps highlighted.`} style={{ gap: uiScale.spacing[1] }}>
     <Svg width="100%" height={expanded ? 300 : 220} viewBox="0 0 320 190" preserveAspectRatio="none">
-      {nightRanges(rows).filter((range) => range.x2 >= from && range.x1 <= to).map((range) => <Rect key={`night-${range.x1}`} x={x(range.x1)} y={16} width={Math.max(0, x(range.x2) - x(range.x1))} height={150} fill={colors.teal} fillOpacity={0.08} />)}
-      {(parameter.safeMin !== undefined || parameter.safeMax !== undefined) && <Rect x={40} y={safeTop} width={272} height={Math.max(0, safeBottom - safeTop)} fill={colors.normal} fillOpacity={0.14} />}
-      {gapRanges(rows, parameter.key).map((gap) => <Rect key={`gap-${gap.x1}`} x={x(gap.x1)} y={16} width={Math.max(0, x(gap.x2) - x(gap.x1))} height={150} fill={colors.muted} fillOpacity={0.12} />)}
+      {nightRanges(rows).filter((range) => range.x2 >= from && range.x1 <= to).map((range) => <Rect key={`night-${range.x1}`} x={x(range.x1)} y={16} width={Math.max(0, x(range.x2) - x(range.x1))} height={150} fill={palette.overnight} fillOpacity={0.08} />)}
+      {(parameter.safeMin !== undefined || parameter.safeMax !== undefined) && <Rect x={40} y={safeTop} width={272} height={Math.max(0, safeBottom - safeTop)} fill={palette.safeRange} fillOpacity={0.14} />}
+      {gapRanges(rows, parameter.key).map((gap) => <Rect key={`gap-${gap.x1}`} x={x(gap.x1)} y={16} width={Math.max(0, x(gap.x2) - x(gap.x1))} height={150} fill={palette.offlineGap} fillOpacity={0.12} />)}
       {Array.from({ length: 5 }, (_, index) => {
         const position = 16 + index * 37.5;
         return <Line key={`grid-${index}`} x1={40} x2={312} y1={position} y2={position} stroke={colors.border} strokeDasharray="4 4" />;
       })}
       {Array.from({ length: 5 }, (_, index) => <SvgText key={`label-${index}`} x={35} y={20 + index * 37.5} textAnchor="end" fill={colors.muted} fontSize={9}>{(high - (high - low) * index / 4).toFixed(1)}</SvgText>)}
-      {paths.map((value, index) => <Path key={`line-${index}`} d={value} fill="none" stroke={colors.teal} strokeWidth={2} />)}
-      {points.map((point, index) => <Circle key={`${point.timestamp}-${index}`} cx={x(point.timestamp)} cy={y(point.value)} r={3} fill={(parameter.safeMin !== undefined && point.value < parameter.safeMin) || (parameter.safeMax !== undefined && point.value > parameter.safeMax) ? colors.critical : colors.teal} />)}
+      {paths.map((value, index) => <Path key={`line-${index}`} d={value} fill="none" stroke={palette.inRange} strokeWidth={2} />)}
+      {points.map((point, index) => <Circle key={`${point.timestamp}-${index}`} cx={x(point.timestamp)} cy={y(point.value)} r={3} fill={(parameter.safeMin !== undefined && point.value < parameter.safeMin) || (parameter.safeMax !== undefined && point.value > parameter.safeMax) ? palette.outOfRange : palette.inRange} />)}
     </Svg>
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: uiScale.spacing[2] }}><Text style={{ color: colors.muted, fontSize: uiScale.type.caption, flexShrink: 1 }}>{formatTick(first)}</Text><Text style={{ color: colors.muted, fontSize: uiScale.type.caption, flexShrink: 1, textAlign: 'right' }}>{formatTick(last)} PHT</Text></View>
   </View>;

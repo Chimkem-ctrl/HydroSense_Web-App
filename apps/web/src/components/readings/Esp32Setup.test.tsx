@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Esp32Setup } from './Esp32Setup';
 
@@ -18,12 +18,11 @@ describe('ESP32 setup', () => {
     expect(screen.queryByRole('button', { name: 'ESP32 Setup' })).not.toBeInTheDocument();
     const steps = screen.getAllByRole('listitem');
     expect(steps).toHaveLength(3);
-    expect(within(steps[1]).getByText(/Hardware ID:/)).toHaveTextContent('HS-001');
-    const copyButton = within(steps[1]).getByRole('button', { name: 'Copy Hardware ID' });
+    expect(screen.getByText(/Hardware ID:/)).toHaveTextContent('HS-001');
+    const copyButton = screen.getByRole('button', { name: 'Copy Hardware ID' });
     expect(copyButton.querySelector('svg')).toBeInTheDocument();
     expect(copyButton).not.toHaveTextContent('Copy');
     expect(container.querySelector('.esp32-hardware-chip')).not.toBeInTheDocument();
-    expect(within(steps[2]).getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
     rerender(<Esp32Setup deviceId="HS-002" />);
     expect(screen.getByText('HS-002')).toBeInTheDocument();

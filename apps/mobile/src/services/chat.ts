@@ -56,6 +56,10 @@ export const mobileChat = {
   contacts: () => list('/v1/chat/contacts', isContact),
   threads: () => list('/v1/chat/threads', isThread),
   messages: (id: string) => list(`${threadPath(id)}/messages`, isMessage),
+  async setEnabled(userId: string, enabled: boolean) {
+    const result = await authenticatedRequest(`/v1/admin/users/${encodeURIComponent(userId)}/chat`, { method: 'PATCH', body: JSON.stringify({ enabled }) });
+    if (!object(result) || result.success !== true) throw new Error('The server could not update the chat setting.');
+  },
   async open(userId: string) {
     const result = await post('/v1/chat/threads', { userId });
     if (!object(result) || typeof result.id !== 'string') throw new Error('The server returned an invalid conversation.');

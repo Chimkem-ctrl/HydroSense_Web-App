@@ -31,16 +31,13 @@ function fillRequiredFields() {
 }
 
 describe('signup phone fields', () => {
-  it('clears dependent address selections and omits employee ID and emergency contact fields', () => {
+  it('clears dependent address selections', () => {
     render(<MemoryRouter><SignUpPage /></MemoryRouter>);
     expect(screen.getByLabelText('Requested role')).toHaveValue('operator');
     const requestedRole = screen.getByLabelText('Requested role');
     expect(requestedRole.querySelector('option[value="admin"]')).not.toBeNull();
     expect(requestedRole.querySelector('option[value="manager"]')).not.toBeNull();
     expect(requestedRole.querySelector('option[value="operator"]')).not.toBeNull();
-    expect(screen.queryByLabelText('Employee / staff ID')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Emergency contact name')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Emergency contact number')).not.toBeInTheDocument();
     expect(screen.queryByText('To be removed')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Position')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Subscribed hatchery').querySelector('option[value="camiguin-benoni"]')).not.toBeNull();
@@ -77,6 +74,31 @@ describe('signup phone fields', () => {
       phone: '+442079460018', requestedRole: 'operator',
     })));
     expect(await screen.findByTestId('current-location')).toHaveTextContent('/verify-email:test@example.test');
+  }, 15000);
+
+  it.each([
+    ['User already registered', 'This email is already registered. Sign in, or use a different email.'],
+    ['User has already been registered', 'This email is already registered. Sign in, or use a different email.'],
+    ['Email rate limit exceeded', 'Too many attempts. Please wait a few minutes and try again.'],
+    ['You can only request this after 60 seconds', 'Too many attempts. Please wait a few minutes and try again.'],
+    ['Database error saving new user', "We couldn't create the account right now. Please try again later."],
+    ['Complete all required fields with valid contact details.', 'Complete all required fields with valid contact details.'],
+    ['Unexpected server error', 'Unexpected server error'],
+  ])('shows signup failure %s and retains input for retry', async (original, message) => {
+    const signUp = vi.spyOn(authService, 'signUp').mockRejectedValue(new Error(original));
+    render(<MemoryRouter><SignUpPage /></MemoryRouter>);
+    fillRequiredFields();
+    fireEvent.change(screen.getByLabelText('Contact number', { exact: true }), { target: { value: '09175550100' } });
+    const button = screen.getByRole('button', { name: 'Sign up' });
+    fireEvent.click(button);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(message);
+    expect(alert).toHaveTextContent(original);
+    expect(button).toBeEnabled();
+    expect(screen.getByLabelText('First name')).toHaveValue('Test');
+    expect(screen.getByLabelText('Password', { exact: true })).toHaveValue('TestPass123');
+    fireEvent.click(button);
+    await waitFor(() => expect(signUp).toHaveBeenCalledTimes(2));
   }, 15000);
 
   it('prevents submission of invalid national numbers', async () => {

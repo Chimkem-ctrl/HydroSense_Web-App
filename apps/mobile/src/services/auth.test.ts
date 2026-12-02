@@ -56,12 +56,12 @@ describe('mobile account request', () => {
     await expect(requestAccount('https://example.test/functions/v1/api/', 'key', signup)).resolves.toEqual({ status: 'verify-email', email: 'jane@example.test' });
     expect(fetchMock).toHaveBeenCalledWith('https://example.test/functions/v1/api/v1/auth/signup', expect.objectContaining({
       method: 'POST',
-      body: JSON.stringify({
-        email: 'jane@example.test', password: 'TestPass123',
-        firstName: 'Jane', lastName: 'Smith',
-        phone: '+63 912 345 6789', address: signup.address, hatcheryId: HATCHERY.id, requestedRole: 'operator',
-      }),
     }));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      email: 'jane@example.test', password: 'TestPass123',
+      firstName: 'Jane', lastName: 'Smith',
+      phone: '+63 912 345 6789', address: signup.address, hatcheryId: HATCHERY.id, requestedRole: 'operator',
+    });
   });
 
   it('resends verification through Supabase and reports rate limits', async () => {
@@ -137,5 +137,21 @@ describe('mobile account request', () => {
       .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'approved' }), { status: 200 })));
     await expect(requestAccount('https://example.test', 'key', signup)).rejects.toThrow('Email already registered');
     await expect(requestAccount('https://example.test', 'key', signup)).rejects.toThrow('did not confirm');
+  });
+
+  it.each([
+    [400, { error: 'User already registered' }, 'User already registered'],
+    [429, { message: 'You can only request this after 60 seconds' }, 'You can only request this after 60 seconds'],
+    [500, { error: 'Database error saving new user' }, 'Database error saving new user'],
+    [400, { error: 'Complete all required fields with valid contact details.' }, 'Complete all required fields with valid contact details.'],
+    [503, { msg: 'Service unavailable for maintenance' }, 'Service unavailable for maintenance'],
+  ])('preserves signup server errors on HTTP %i', async (status, body, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
+    await expect(requestAccount('https://example.test', 'key', signup)).rejects.toThrow(message);
+  });
+
+  it('preserves a plain-text signup error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Gateway is unavailable', { status: 503 })));
+    await expect(requestAccount('https://example.test', 'key', signup)).rejects.toThrow('Gateway is unavailable');
   });
 });

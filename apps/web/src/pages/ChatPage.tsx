@@ -142,7 +142,7 @@ export default function ChatPage() {
             </div>
             {markRead.isError && <ErrorState error={markRead.error} />}
             {thread.kind === 'team' ? <p role="status">Previous Team conversations are read-only. Search for a contact to start a private chat.</p> : <>
-            {!thread.chatEnabled && <p role="status">Chat sending is disabled for your account. You can still read existing messages.</p>}
+            {!thread.chatEnabled && user?.role !== 'admin' && <p role="status">Chat sending is disabled for your account. You can still read existing messages.</p>}
             <form className="chat-compose" onSubmit={(event) => {
               event.preventDefault();
               if (body.trim() && length <= 600 && thread.chatEnabled && !send.isPending) send.mutate({ id: selected, text: body });

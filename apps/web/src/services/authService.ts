@@ -1,4 +1,4 @@
-import { changeSupabasePassword, formatSignupAddress, validatePasswordChange } from '@hydrosense/shared';
+import { changeSupabasePassword, formatSignupAddress, readSignupError, validatePasswordChange } from '@hydrosense/shared';
 import type { Role } from '@hydrosense/shared';
 import { DATA_MODE } from '../app/config';
 import type {
@@ -833,18 +833,19 @@ export const authService = {
           firstName: values.firstName.trim(),
           lastName: values.lastName.trim(),
           phone: values.phone.trim(),
-          address: values.address,
+          address: {
+            country: values.address.country,
+            street: values.address.street,
+            barangay: values.address.barangay,
+            city: values.address.city,
+            province: values.address.province,
+          },
           hatcheryId: values.hatcheryId,
           requestedRole: values.requestedRole,
         }),
       });
+      if (!response.ok) throw new Error(await readSignupError(response));
       const result = await response.json();
-      if (!response.ok) {
-        if (response.status === 429 || result.error_code === 'over_email_send_rate_limit') {
-          throw new Error('Too many signup attempts. Wait a few minutes before trying again.');
-        }
-        throw new Error(result.error ?? result.msg ?? 'Unable to create account.');
-      }
       if (result.status !== 'verify-email') {
         throw new Error('Unable to start email verification.');
       }

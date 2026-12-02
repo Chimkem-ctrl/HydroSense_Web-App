@@ -71,9 +71,39 @@ describe('API account review', () => {
       email: 'jane@example.test',
       redirectPath: '/verify-email',
     });
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ requestedRole: 'operator' });
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('employeeId');
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('emergencyContactName');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      firstName: 'Jane', lastName: 'Smith', phone: '+639175550100', email: 'jane@example.test',
+      password: 'TestPass123', hatcheryId: 'camiguin-sagay', requestedRole: 'operator',
+      address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Main Street' },
+    });
+  });
+
+  it.each([
+    [400, { error: 'User already registered' }, 'User already registered'],
+    [429, { message: 'For security purposes, you can only request this after 60 seconds' }, 'For security purposes, you can only request this after 60 seconds'],
+    [500, { error: 'Database error saving new user' }, 'Database error saving new user'],
+    [400, { error: 'Complete all required fields with valid contact details.' }, 'Complete all required fields with valid contact details.'],
+    [503, { msg: 'Service unavailable for maintenance' }, 'Service unavailable for maintenance'],
+  ])('preserves signup server errors on HTTP %i', async (status, body, message) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
+    const { authService } = await import('./authService');
+    await expect(authService.signUp({
+      firstName: 'Jane', lastName: 'Smith', phone: '+639175550100', email: 'jane@example.test',
+      password: 'TestPass123', hatcheryId: 'camiguin-sagay', requestedRole: 'operator',
+      address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Main Street' },
+      confirmPassword: 'TestPass123', termsAccepted: true,
+    })).rejects.toThrow(message);
+  });
+
+  it('preserves a plain-text signup error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Gateway is unavailable', { status: 503 })));
+    const { authService } = await import('./authService');
+    await expect(authService.signUp({
+      firstName: 'Jane', lastName: 'Smith', phone: '+639175550100', email: 'jane@example.test',
+      password: 'TestPass123', hatcheryId: 'camiguin-sagay', requestedRole: 'operator',
+      address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Main Street' },
+      confirmPassword: 'TestPass123', termsAccepted: true,
+    })).rejects.toThrow('Gateway is unavailable');
   });
 
   it('resends signup verification emails through Supabase Auth', async () => {

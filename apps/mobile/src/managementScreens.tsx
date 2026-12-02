@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { exportCsv } from './services/csvExport';
 import { formatManilaDateTime, getManilaDateString, toCsv, validatePasswordChange } from '@hydrosense/shared';
 import type { Role } from '@hydrosense/shared';
-import { Camera, Check, ClipboardList, Eye, EyeOff, FileDown, ListFilter, Search, Trash2, UserRound, Users, X } from 'lucide-react-native';
+import { Camera, Check, ClipboardList, Eye, EyeOff, FileDown, ListFilter, MessageCircle, MessageCircleOff, Search, Trash2, UserRound, Users, X } from 'lucide-react-native';
 import { canAccess } from './access';
 import { Button, CalendarFilterField, Card, Chip, GlassDialog, Page, RecordRow, StateMessage, Title } from './components/ui';
 import { FilterDropdown } from './components/FilterDropdown';
@@ -15,6 +15,7 @@ import { AlertPreferenceControls } from './components/ProfileControls';
 import { AppearanceOptions } from './components/AppearanceOptions';
 import { groupByHatchery, hatcheryLabel } from './management';
 import { api, changePassword, getAccountProfile, getProfileAvatarUrl, listPendingAccounts, removeAccount, reviewPendingAccount, saveProfileAvatar } from './services/client';
+import { mobileChat } from './services/chat';
 import { useSession, useTankSelection } from './state';
 import { uiScale, useTheme } from './theme';
 import type { Palette } from './theme';
@@ -222,10 +223,6 @@ export function ProfileScreen() {
           <ProfileRow label="Address" text={value(profile.data?.address)} />
           {user && profile.data && <ChangePasswordRow userId={user.id} email={profile.data.email} />}
         </Card>
-        <Card title="Emergency Contact">
-          <ProfileRow label="Name" text={value(profile.data?.emergencyContactName)} />
-          <ProfileRow label="Phone" text={value(profile.data?.emergencyContactPhone)} />
-        </Card>
         <Card title="Account">
           <ProfileRow label="Account status" text={capitalize(value(profile.data?.status))} />
           <ProfileRow label="Account created" text={profile.data?.createdAt ? `${formatManilaDateTime(profile.data.createdAt)} PHT` : 'Not provided'} />
@@ -268,6 +265,7 @@ export function UsersScreen() {
   };
   const review = useMutation({ mutationFn: ({ id, role }: { id: string; role: Role | null }) => reviewPendingAccount(id, role), onSuccess: invalidate });
   const remove = useMutation({ mutationFn: removeAccount, onSuccess: invalidate });
+  const updateChat = useMutation({ mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) => mobileChat.setEnabled(id, enabled), onSuccess: invalidate });
   function confirmUserAction() {
     if (!confirmation) return;
     const current = confirmation;
@@ -357,10 +355,12 @@ export function UsersScreen() {
               <View style={styles.accountAvatar}><UserRound size={20} color={colors.teal} /></View>
               <View style={styles.accountIdentity}><Text numberOfLines={1} style={styles.name}>{account.name || account.email}</Text><Text numberOfLines={1} ellipsizeMode="tail" style={styles.detail}>{account.email}</Text></View>
               <Chip label={capitalize(account.role)} compact />
+              {admin && typeof account.chatEnabled === 'boolean' && <Pressable accessibilityRole="button" accessibilityLabel={account.chatEnabled ? 'Disable chat' : 'Enable chat'} accessibilityHint={`${account.chatEnabled ? 'Disable' : 'Enable'} chat for ${account.name || account.email}`} disabled={updateChat.isPending} onPress={() => updateChat.mutate({ id: account.id, enabled: !account.chatEnabled })} style={styles.removeButton}>{account.chatEnabled ? <MessageCircleOff size={20} color={colors.teal} /> : <MessageCircle size={20} color={colors.teal} />}</Pressable>}
               {admin && account.role !== 'admin' && <Pressable accessibilityRole="button" accessibilityLabel={`Remove account ${account.name || account.email}`} disabled={remove.isPending} onPress={() => setConfirmation({ action: 'remove', id: account.id, name: account.name || account.email })} style={styles.removeButton}><Trash2 size={20} color={colors.critical} /></Pressable>}
             </View>)}
           </View>; })}
         {remove.isError && <StateMessage message={`Could not remove account: ${remove.error.message}`} />}
+        {updateChat.isError && <StateMessage message={`Could not update chat: ${updateChat.error.message}`} />}
       </Card>
     </>}
     <GlassDialog solid visible={Boolean(confirmation)} onDismiss={() => { if (!confirmationBusy) setConfirmation(null); }}>

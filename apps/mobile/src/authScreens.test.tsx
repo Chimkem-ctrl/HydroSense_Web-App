@@ -44,7 +44,7 @@ vi.mock('./services/auth', async (importOriginal) => ({
 
 import { LoginScreen, SignUpScreen, VerifyEmailScreen } from './authScreens';
 
-type Props = { children?: ReactNode; label?: string; detail?: string; disabled?: boolean; onPress?: () => void; accessibilityRole?: string; accessibilityState?: { checked?: boolean }; visible?: boolean };
+type Props = { children?: ReactNode; label?: string; text?: string; value?: string; detail?: string; disabled?: boolean; onPress?: () => void; accessibilityRole?: string; accessibilityState?: { checked?: boolean }; visible?: boolean };
 function find(node: ReactNode, predicate: (element: ReactElement<Props>) => boolean): ReactElement<Props> | undefined {
   if (!isValidElement<Props>(node)) return undefined;
   if (predicate(node)) return node;
@@ -71,6 +71,7 @@ beforeEach(() => {
 afterEach(() => {
   state.cleanups.forEach((cleanup) => cleanup());
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
 describe('signup terms', () => {
@@ -110,6 +111,42 @@ describe('signup terms', () => {
     screen = renderSignup();
     expect(find(screen, (element) => element.props.accessibilityRole === 'checkbox')?.props.accessibilityState?.checked).toBe(true);
     expect(find(screen, (element) => element.props.label === 'Sign up')?.props.disabled).toBe(false);
+  });
+
+  it.each([
+    ['User already registered', 'This email is already registered. Sign in, or use a different email.'],
+    ['User has already been registered', 'This email is already registered. Sign in, or use a different email.'],
+    ['Email rate limit exceeded', 'Too many attempts. Please wait a few minutes and try again.'],
+    ['You can only request this after 60 seconds', 'Too many attempts. Please wait a few minutes and try again.'],
+    ['Database error saving new user', "We couldn't create the account right now. Please try again later."],
+    ['Complete all required fields with valid contact details.', 'Complete all required fields with valid contact details.'],
+    ['Unexpected server error', 'Unexpected server error'],
+  ])('shows signup failure %s and retains input for retry', async (original, message) => {
+    vi.useRealTimers();
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: original }), { status: 500 }));
+    vi.stubGlobal('fetch', fetchMock);
+    state.values[0] = {
+      firstName: 'Test', lastName: 'User', email: 'test@example.test', phone: '+63 917 555 0100',
+      hatcheryId: 'camiguin-sagay', requestedRole: 'operator',
+      address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Main St' },
+      password: '12345678', confirmPassword: '12345678', termsAccepted: true,
+    };
+    const navigation = { replace: vi.fn() } as unknown as Parameters<typeof SignUpScreen>[0]['navigation'];
+    const renderSignup = () => {
+      state.index = 0;
+      return SignUpScreen({ navigation, route: { key: 'signup', name: 'SignUp' } });
+    };
+    find(renderSignup(), (element) => element.props.label === 'Sign up')?.props.onPress?.();
+    await vi.waitFor(() => expect(state.values[1]).toBe(false));
+    const screen = renderSignup();
+    expect(find(screen, (element) => element.props.text === message)).toBeDefined();
+    if (original !== message) expect(find(screen, (element) => element.props.children === original)).toBeDefined();
+    expect(find(screen, (element) => element.props.label === 'First name')?.props.value).toBe('Test');
+    expect(find(screen, (element) => element.props.label === 'Password')?.props.value).toBe('12345678');
+    expect(find(screen, (element) => element.props.label === 'Sign up')?.props.disabled).toBe(false);
+    find(screen, (element) => element.props.label === 'Sign up')?.props.onPress?.();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(navigation.replace).not.toHaveBeenCalled();
   });
 });
 

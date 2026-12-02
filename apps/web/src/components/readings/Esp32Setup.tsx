@@ -52,27 +52,23 @@ export function Esp32Setup({ deviceId }: { deviceId?: string }) {
     <div className="esp32-setup-content">
       <ol>
         <li><div className="esp32-step-copy"><span>Connect to <strong>HydroSense-Setup-XXXX</strong> (password: <strong>hydrosense</strong>; if not visible, press RESET then hold BOOT for about 5 seconds).</span></div></li>
-        <li><div className="esp32-step-copy">
-          <span>Open the setup page and enter the Wi-Fi network, Wi-Fi password, and Hardware ID.</span>
-          {deviceId && <div className="esp32-hardware-row">
-            <span className="small esp32-hardware-id">Hardware ID: <strong title={deviceId}>{deviceId}</strong></span>
-            <button type="button" className="button button-soft-action esp32-action esp32-copy" onClick={() => void copyId()} aria-label="Copy Hardware ID">
-              <Copy size={14} aria-hidden="true" />
-            </button>
-            <span className="esp32-copy-feedback" aria-live="polite">
-              {feedback === 'Copied!' && <Check size={14} aria-hidden="true" />}{feedback}
-            </span>
-          </div>}
-        </div></li>
-        <li><div className="esp32-step-copy">
-          <span>Reconnect to your usual network after the ESP32 restarts.</span>
-          <div className="esp32-setup-actions">
-            <button type="button" className="button button-primary button-soft-action esp32-action esp32-open" onClick={openSetup}>Open ESP32 Setup Page</button>
-            {setupError && <p className="state-error" role="alert">{setupError}</p>}
-            <p className="small muted">Setup uses an unencrypted local connection. Use it only in a trusted place.</p>
-          </div>
-        </div></li>
+        <li><div className="esp32-step-copy"><span>Open the setup page and enter the Wi-Fi network, Wi-Fi password, and Hardware ID.</span></div></li>
+        <li><div className="esp32-step-copy"><span>Reconnect to your usual network after the ESP32 restarts.</span></div></li>
       </ol>
+      {deviceId && <div className="esp32-hardware-row">
+        <span className="small esp32-hardware-id">Hardware ID: <strong title={deviceId}>{deviceId}</strong></span>
+        <button type="button" className="button button-soft-action esp32-action esp32-copy" onClick={() => void copyId()} aria-label="Copy Hardware ID">
+          <Copy size={14} aria-hidden="true" />
+        </button>
+        <span className="esp32-copy-feedback" aria-live="polite">
+          {feedback === 'Copied!' && <Check size={14} aria-hidden="true" />}{feedback}
+        </span>
+      </div>}
+      <div className="esp32-setup-actions">
+        <button type="button" className="button button-primary button-soft-action esp32-action esp32-open" onClick={openSetup}>Open ESP32 Setup Page</button>
+        {setupError && <p className="state-error" role="alert">{setupError}</p>}
+        <p className="small muted">Setup uses an unencrypted local connection. Use it only in a trusted place.</p>
+      </div>
     </div>
   </section>;
 }

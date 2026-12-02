@@ -77,6 +77,9 @@ export default function ActivityLogsPage() {
 
   const filteredLogs = (logs.data ?? [])
     .filter((log) => activityInHatchery(log, tanks.data ?? [], hatchery))
+    .filter((log) => log.tankId === 'hatchery'
+      ? !tankId || (tanks.data ?? []).some((tank) => tank.id === tankId && activityInHatchery(log, tanks.data ?? [], hatcheryId(tank.site)))
+      : Boolean(tankId) && log.tankId === tankId)
     .filter((log) => kindFilter === 'all' || log.kind === kindFilter)
     .filter((log) => {
       const date = typeof log.occurredAt === 'string' ? manilaDate(log.occurredAt) : '';

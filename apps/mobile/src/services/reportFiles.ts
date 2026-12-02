@@ -1,6 +1,6 @@
 import { Workbook } from 'exceljs/dist/exceljs.bare';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { formatManilaDateTime, formatMeasuredParameterLabel, getManilaDateString, toCsv } from '@hydrosense/shared';
+import { formatManilaDateTime, formatMeasuredParameterLabel, formatTankName, getManilaDateString, toCsv } from '@hydrosense/shared';
 import type { ReportModel } from '@hydrosense/shared';
 import { hatcheryLabel } from '../management';
 
@@ -146,8 +146,8 @@ export async function createReportFile(report: ReportModel): Promise<{ bytes: Ui
   y -= 18;
   for (const [label, value] of [
     ['Report ID', report.id],
-    ['Hatchery', [...new Set(report.tanks.map((tank) => tank.site))].join(', ')],
-    ['Tanks / period', `${report.tanks.map((tank) => tank.name).join(', ')} · ${getManilaDateString(new Date(report.range.from))} to ${getManilaDateString(new Date(report.range.to))} PHT`],
+    ['Hatchery', [...new Set(report.tanks.map((tank) => hatcheryLabel(tank.site)))].join(', ')],
+    ['Tanks / period', `${report.tanks.map((tank) => formatTankName(tank.name)).join(', ')} · ${getManilaDateString(new Date(report.range.from))} to ${getManilaDateString(new Date(report.range.to))} PHT`],
     ['Prepared by', `${report.generatedBy.name} (${report.generatedBy.role})`],
     ['Generated', `${formatManilaDateTime(report.generatedAt)} PHT`],
   ]) text(`${label}: ${value}`, 9);
@@ -192,11 +192,18 @@ export async function createReportFile(report: ReportModel): Promise<{ bytes: Ui
     text(`Showing first ${sample.length} of ${report.rawReadings.length} readings`, 9, font, muted);
     table(['Time', 'Tank', 'Temp (°C)', 'DO (mg/L)', 'pH'], sample.map((reading) => [
       formatManilaDateTime(reading.timestamp, { year: '2-digit', month: 'numeric', day: 'numeric' }),
-      report.tanks.find((tank) => tank.id === reading.tankId)?.name ?? reading.tankId,
+      formatTankName(report.tanks.find((tank) => tank.id === reading.tankId)?.name ?? reading.tankId),
       Number.isFinite(reading.temperature) ? reading.temperature.toFixed(2) : '—',
       Number.isFinite(reading.doMgL) ? reading.doMgL.toFixed(2) : '—',
       Number.isFinite(reading.ph) ? reading.ph.toFixed(2) : '—',
     ]), [140, 130, 80, 80, width - 430]);
   }
+  const pages = document.getPages();
+  pages.forEach((current, index) => {
+    const pageNumber = `Page ${index + 1} of ${pages.length}`;
+    current.drawLine({ start: { x: 48, y: 38 }, end: { x: 48 + width, y: 38 }, thickness: 0.5, color: border });
+    current.drawText('HydroSense', { x: 48, y: 24, size: 8, font, color: muted });
+    current.drawText(pageNumber, { x: 48 + width - font.widthOfTextAtSize(pageNumber, 8), y: 24, size: 8, font, color: muted });
+  });
   return { bytes: await document.save(), mimeType: 'application/pdf', extension: 'pdf' };
 }

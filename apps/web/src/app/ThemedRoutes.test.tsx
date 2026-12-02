@@ -87,7 +87,7 @@ describe('themed dashboard routes', () => {
     const alert = await screen.findByRole('alertdialog', { name: 'Critical Alert' });
     expect(alert).toHaveTextContent('4.2');
     expect(alert).toHaveTextContent('7–8');
-    expect(alert).toHaveTextContent(`in ${number}.`);
+    expect(alert).toHaveTextContent(`in Tank ${number}.`);
     expect(alert).not.toHaveTextContent('internal-tank-uuid');
   });
 
@@ -108,8 +108,8 @@ describe('themed dashboard routes', () => {
     render(<App />);
     const dialog = await screen.findByRole('alertdialog', { name: 'Critical Alerts' });
     expect(within(dialog).getAllByRole('listitem')).toHaveLength(2);
-    expect(dialog).toHaveTextContent('in 02.');
-    expect(dialog).toHaveTextContent('in 01.');
+    expect(dialog).toHaveTextContent('in Tank 02.');
+    expect(dialog).toHaveTextContent('in Tank 01.');
     expect(within(dialog).queryByRole('button', { name: /acknowledge/i })).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('link', { name: 'View on Alerts' }));
     expect(await screen.findByRole('heading', { name: 'Alerts Center' })).toBeInTheDocument();
@@ -234,9 +234,9 @@ describe('themed dashboard routes', () => {
   });
 
   it.each([
-    ['Tank 01', '01'],
-    ['TANK 2', '02'],
-    ['Tank 10', '10'],
+    ['Tank 01', 'Tank 01'],
+    ['TANK 2', 'Tank 02'],
+    ['Tank 10', 'Tank 10'],
     ['Larval Tank A', 'Larval Tank A'],
   ])('shows %s as %s in historical logs without changing the tank identifier', async (name, display) => {
     const id = '00000000-0000-0000-0000-000000000001';
@@ -915,20 +915,20 @@ describe('themed dashboard routes', () => {
     expect(Array.from(container.querySelector('.profile-layout')!.children).map((child) => child.id || 'profile-settings'))
       .toEqual(['profile', 'profile-settings', ...(role === 'operator' ? [] : ['esp32-setup'])]);
     const settings = container.querySelector('.profile-layout > .profile-settings')!;
-    expect(settings).not.toHaveClass('card');
+    expect(settings).toHaveClass('card', 'glass');
     expect(settings.children).toHaveLength(2);
     expect(Array.from(settings.children).every((section) => section.tagName === 'SECTION')).toBe(true);
     expect(Array.from(settings.children).map((section) => section.id)).toEqual(['alerts', 'appearance']);
     expect(Array.from(settings.children).map((section) => section.classList.contains('card') && section.classList.contains('glass')))
-      .toEqual([true, true]);
+      .toEqual([false, false]);
     if (role !== 'operator') {
       const setup = screen.getByRole('region', { name: 'ESP32 Setup' });
       expect(setup).toHaveClass('esp32-setup');
       const steps = within(setup).getAllByRole('listitem');
       expect(steps).toHaveLength(3);
-      expect(await within(steps[1]).findByText(/HS-001/)).toBeInTheDocument();
-      expect(within(steps[1]).getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
-      expect(within(steps[2]).getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
+      expect(await within(setup).findByText(/HS-001/)).toBeInTheDocument();
+      expect(within(setup).getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
+      expect(within(setup).getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
       expect(setup.querySelector('.esp32-setup-panel')).not.toBeInTheDocument();
     }
     for (const name of ['Profile', 'Alert Notifications', 'Appearance']) {

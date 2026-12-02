@@ -1,4 +1,4 @@
-import { formatSignupAddress } from '@hydrosense/shared';
+import { formatSignupAddress, readSignupError } from '@hydrosense/shared';
 import type { Role, SignupAddress } from '@hydrosense/shared';
 
 export interface AuthenticatedUser {
@@ -73,6 +73,10 @@ async function postAuth(baseUrl: string, apiKey: string | undefined, path: strin
     headers: { 'Content-Type': 'application/json', apikey: apiKey },
     body: JSON.stringify(body),
   });
+  if (path === 'signup' && !response.ok) {
+    console.error(`Authentication request failed (HTTP ${response.status}).`);
+    throw new Error(await readSignupError(response));
+  }
   let result: unknown;
   try {
     result = await response.json();
@@ -82,11 +86,10 @@ async function postAuth(baseUrl: string, apiKey: string | undefined, path: strin
   }
   if (typeof result !== 'object' || result === null) throw new Error('The server response is invalid.');
   if (!response.ok) {
-    if ('status' in result && result.status === 'rejected') throw new Error('Request not approved.');
     console.error(`Authentication request failed (HTTP ${response.status}).`);
+    if ('status' in result && result.status === 'rejected') throw new Error('Request not approved.');
     if (path === 'signin' && response.status === 401) throw new Error('Email or password is incorrect.');
     if (path === 'signin' && response.status === 403) throw new Error('This account is inactive. Contact an administrator.');
-    if (path === 'signup' && 'error' in result && result.error === 'Email already registered') throw new Error('Email already registered.');
     if (response.status === 429) throw new Error('Please wait before trying again.');
     throw new Error('Unable to complete the request. Please try again.');
   }
@@ -123,7 +126,13 @@ export async function requestAccount(baseUrl: string, apiKey: string | undefined
     firstName: values.firstName.trim(),
     lastName: values.lastName.trim(),
     phone: values.phone.trim(),
-    address: values.address,
+    address: {
+      country: values.address.country,
+      street: values.address.street,
+      barangay: values.address.barangay,
+      city: values.address.city,
+      province: values.address.province,
+    },
     hatcheryId: values.hatcheryId,
     requestedRole: values.requestedRole,
   });
