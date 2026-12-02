@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { ComponentRef, ReactNode } from 'react';
-import { AppState, Image, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Keyboard, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import type { Role } from '@hydrosense/shared';
 import NetInfo from '@react-native-community/netinfo';
 import { DarkTheme as NavigationDarkTheme, DefaultTheme as NavigationLightTheme, NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import type { LinkingOptions } from '@react-navigation/native';
@@ -52,9 +53,19 @@ import type { ThemeMode } from './themePreference';
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
-const authenticatedBackgrounds: Record<ThemeMode, number> = {
-  light: require('../../web/public/assets/images/manager bg light web.png'),
-  dark: require('../../web/public/assets/images/manager bg.png'),
+const authenticatedBackgrounds: Record<Role, Record<ThemeMode, { app: number; web: number }>> = {
+  admin: {
+    dark: { app: require('../../web/public/assets/images/admin bg app (1).png'), web: require('../../web/public/assets/images/admin bg.png') },
+    light: { app: require('../../web/public/assets/images/admin bg light app.png'), web: require('../../web/public/assets/images/admin bg light web.png') },
+  },
+  manager: {
+    dark: { app: require('../../web/public/assets/images/manager bg app.png'), web: require('../../web/public/assets/images/manager bg.png') },
+    light: { app: require('../../web/public/assets/images/manager bg light app (1).png'), web: require('../../web/public/assets/images/manager bg light web.png') },
+  },
+  operator: {
+    dark: { app: require('../../web/public/assets/images/operator bg app.png'), web: require('../../web/public/assets/images/operator bg.png') },
+    light: { app: require('../../web/public/assets/images/operator bg light app.png'), web: require('../../web/public/assets/images/operator bg light web.png') },
+  },
 };
 // Web needs screen detachment to hide inactive transparent tabs.
 if (Platform.OS === 'web') enableScreens(true);
@@ -209,6 +220,7 @@ function StackAlertLayout({ children }: { children: ReactNode }) {
 function AppNavigation() {
   const { colors, mode } = useTheme();
   const { user, ready } = useSession();
+  const { width, height } = useWindowDimensions();
   const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
   const [online, setOnline] = useState(true);
   const [navigationReady, setNavigationReady] = useState(false);
@@ -243,7 +255,7 @@ function AppNavigation() {
   }, [pushError]);
   return <SplashGate ready={ready} hasUser={Boolean(user)}><View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colors.canvas }}>
     <BlurTargetView ref={blurTarget} style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]} pointerEvents="none">
-      {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={StyleSheet.absoluteFill} accessible={false} />}
+      {user && <Image source={authenticatedBackgrounds[user?.role ?? 'manager'][mode][height >= width ? 'app' : 'web']} resizeMode="cover" style={StyleSheet.absoluteFill} accessible={false} />}
     </BlurTargetView>
     <BlurTargetContext.Provider value={blurTarget}>
     <NavigationContainer ref={navigationRef} onReady={() => setNavigationReady(true)} linking={linking} theme={{ ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme), colors: { ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme).colors, primary: colors.teal, background: user ? 'transparent' : colors.canvas, card: colors.surface, text: colors.ink, border: colors.border } }}>
