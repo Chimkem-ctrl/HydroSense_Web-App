@@ -171,6 +171,14 @@ Deno.serve(async (request) => {
         ? `Manila - ${location.municipality.name}` : location.municipality.name;
       const formattedAddress = [address.street.trim(), location.barangay.name, cityName,
         location.province?.name ?? location.region.name, "Philippines"].join(", ");
+      // Supabase silently skips the confirmation email when the address already has an auth user, so a rejected request must be cleared first.
+      const { data: previous, error: previousError } = await admin.from("profiles").select("id,status")
+        .eq("email", body.email.trim().toLowerCase()).maybeSingle();
+      if (previousError) return serverError(previousError);
+      if (previous?.status === "rejected") {
+        const { error: removeError } = await admin.auth.admin.deleteUser(previous.id);
+        if (removeError && removeError.status !== 404) return serverError(removeError);
+      }
       const authClient = createClient(supabaseUrl, anonKey);
       const siteUrl = Deno.env.get("SITE_URL") ?? "http://localhost:5173";
       const { error } = await authClient.auth.signUp({

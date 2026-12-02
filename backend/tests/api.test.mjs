@@ -1053,6 +1053,22 @@ test('deleting an approved user frees the email for a new pending signup', async
   assert.equal(app.tables.profiles.find((user) => user.email === body.email).status, 'pending');
 });
 
+test('signing up again with a rejected email replaces the rejected account', async () => {
+  const app = setup();
+  app.failures.trackSignups = true;
+  const body = {
+    firstName: 'New', lastName: 'User', email: 'retry@example.test', password: 'password123',
+    phone: '+639123456789', hatcheryId: 'camiguin-sagay', requestedRole: 'operator',
+    address: { country: 'PH', province: 'province', city: 'city', barangay: 'barangay', street: 'Main St' },
+  };
+  assert.equal((await app.request('/v1/auth/signup', 'POST', body)).status, 201);
+  const rejectedId = app.authUsers.find((user) => user.email === body.email).id;
+  assert.equal((await app.request(`/v1/admin/pending-requests/${rejectedId}/reject`, 'PUT')).status, 200);
+  assert.equal((await app.request('/v1/auth/signup', 'POST', body)).status, 201);
+  assert.notEqual(app.authUsers.find((user) => user.email === body.email).id, rejectedId);
+  assert.equal(app.tables.profiles.find((user) => user.email === body.email).status, 'pending');
+});
+
 test('deletes an orphaned auth user and reports a missing user', async () => {
   const app = setup();
   app.tables.profiles = app.tables.profiles.filter((user) => user.id !== 'member');
