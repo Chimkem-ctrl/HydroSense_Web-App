@@ -28,7 +28,6 @@ import {
   HomeScreen,
   TanksScreen,
   MoreScreen,
-  ManagerReviewScreen,
   ReportsScreen,
   StatusScreen,
   TrendsScreen,
@@ -54,8 +53,8 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tabs = createBottomTabNavigator<MainTabParamList>();
 const navigationRef = createNavigationContainerRef<RootStackParamList>();
 const authenticatedBackgrounds: Record<ThemeMode, number> = {
-  light: require('../../web/public/assets/images/manager bg light app (1).png'),
-  dark: require('../../web/public/assets/images/manager bg app.png'),
+  light: require('../../web/public/assets/images/manager bg light web.png'),
+  dark: require('../../web/public/assets/images/manager bg.png'),
 };
 // Web needs screen detachment to hide inactive transparent tabs.
 if (Platform.OS === 'web') enableScreens(true);
@@ -108,7 +107,6 @@ function MainTabs() {
     <Tabs.Screen name="Reports" component={ReportsScreen} />
     <Tabs.Screen name="Status" component={StatusScreen} />
     {canAccess(user?.role ?? null, 'history') && <Tabs.Screen name="History" component={HistoryScreen} options={{ title: 'History' }} />}
-    {canAccess(user?.role ?? null, 'validation') && <Tabs.Screen name="Review" component={ManagerReviewScreen} options={{ title: 'Validation' }} />}
     <Tabs.Screen name="Profile" component={ProfileScreen} options={{ title: 'My Profile' }} />
     {canAccess(user?.role ?? null, 'users') && <Tabs.Screen name="Users" component={UsersScreen} options={{ title: 'Users & Roles' }} />}
     {canAccess(user?.role ?? null, 'admin') && <Tabs.Screen name="AuditLogs" component={AuditLogsScreen} options={{ title: 'Audit & System Logs' }} />}
@@ -124,7 +122,7 @@ const tabIcons = {
 } satisfies Record<BottomBarRoute, typeof Activity>;
 
 function MobileTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
-  const { colors } = useTheme();
+  const { colors, mode } = useTheme();
   const insets = useSafeAreaInsets();
   const onHeightChange = useContext(BottomTabBarHeightCallbackContext);
   return <View onLayout={(event) => onHeightChange?.(event.nativeEvent.layout.height)} style={{ backgroundColor: 'transparent', borderTopWidth: 1, borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, 8) }}>
@@ -135,15 +133,18 @@ function MobileTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
         const options = descriptors[route.key].options;
         const label = typeof options.tabBarLabel === 'string' ? options.tabBarLabel : options.title ?? route.name;
         const Icon = tabIcons[route.name];
+        const activeHome = selected && route.name === 'Home';
+        const foreground = activeHome ? colors.ink : selected ? colors.teal : colors.muted;
+        const background = activeHome ? (mode === 'dark' ? '#31558a' : '#cddfff') : selected ? colors.selected : 'transparent';
         return <Pressable key={route.key} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={options.tabBarAccessibilityLabel ?? label}
           onPress={() => {
             const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
             if (state.index !== index && !event.defaultPrevented) navigation.navigate(route.name, route.params);
           }}
           onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}
-          style={{ flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: uiScale.radius.card, gap: 3, backgroundColor: selected ? colors.selected : 'transparent' }}>
-          <Icon size={20} color={selected ? colors.teal : colors.muted} strokeWidth={2} />
-          <Text style={{ fontSize: uiScale.type.caption, fontWeight: selected ? '700' : '500', color: selected ? colors.teal : colors.muted }}>{label}</Text>
+          style={{ flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: uiScale.radius.card, gap: 3, backgroundColor: background }}>
+          <Icon size={20} color={foreground} strokeWidth={2} />
+          <Text style={{ fontSize: uiScale.type.caption, fontWeight: selected ? '700' : '500', color: foreground }}>{label}</Text>
         </Pressable>;
       })}
     </View>
@@ -245,7 +246,7 @@ function AppNavigation() {
   }, [pushError]);
   return <SplashGate ready={ready} hasUser={Boolean(user)}><View style={{ flex: 1, width: '100%', height: '100%', backgroundColor: colors.canvas }}>
     <BlurTargetView ref={blurTarget} style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]} pointerEvents="none">
-      {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.15 }] }]} accessible={false} />}
+      {user && <Image source={authenticatedBackgrounds[mode]} resizeMode="cover" style={[StyleSheet.absoluteFill, { width: '100%', height: '100%' }]} accessible={false} />}
     </BlurTargetView>
     <BlurTargetContext.Provider value={blurTarget}>
     <NavigationContainer ref={navigationRef} onReady={() => setNavigationReady(true)} linking={linking} theme={{ ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme), colors: { ...(mode === 'dark' ? NavigationDarkTheme : NavigationLightTheme).colors, primary: colors.teal, background: user ? 'transparent' : colors.canvas, card: colors.surface, text: colors.ink, border: colors.border } }}>
@@ -262,7 +263,6 @@ function AppNavigation() {
         </> : <>
           <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
           <Stack.Screen name="AlertDetail" component={AlertDetailScreen} layout={StackAlertLayout} options={{ title: 'Alert Detail' }} />
-          {canAccess(user.role, 'validation') && <Stack.Screen name="ValidationReview" component={ManagerReviewScreen} layout={StackAlertLayout} options={{ title: 'Validation Review' }} />}
         </>}
       </Stack.Navigator>
     </NavigationContainer>

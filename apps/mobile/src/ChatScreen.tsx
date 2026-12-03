@@ -8,6 +8,7 @@ import { getManilaDateString } from '@hydrosense/shared';
 import { ArrowLeft, Search, Send } from 'lucide-react-native';
 import { mobileChat } from './services/chat';
 import type { ChatContact } from './services/chat';
+import { Card } from './components/ui';
 import { useSession } from './state';
 import { uiScale, useTheme } from './theme';
 import type { Palette } from './theme';
@@ -110,7 +111,7 @@ export function ChatScreen() {
   </View>;
 
   return <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={headerHeight}>
-    <View style={styles.panel}>
+    <Card dashboard style={styles.panel}>
       {!selected ? <>
         <View style={styles.listHeader}>
           <Text style={styles.title}>Chat</Text>
@@ -200,15 +201,15 @@ export function ChatScreen() {
           </Pressable>
         </View>}
       </>}
-    </View>
+    </Card>
   </KeyboardAvoidingView>;
 }
 
 const createStyles = (colors: Palette) => StyleSheet.create({
-  screen: { flex: 1, padding: uiScale.spacing[3] },
-  panel: { flex: 1, minHeight: 0, borderRadius: uiScale.radius.card, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, overflow: 'hidden' },
+  screen: { flex: 1, padding: 16 },
+  panel: { flex: 1, minHeight: 0, padding: 0, gap: 0, overflow: 'hidden' },
   listHeader: { padding: 16, gap: 8 },
-  title: { color: colors.ink, fontSize: uiScale.type.title, fontWeight: '700' },
+  title: { color: colors.ink, fontSize: 24, fontWeight: '600' },
   muted: { color: colors.muted, fontSize: 14 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.glassControl, paddingHorizontal: 12, marginTop: 8 },
   searchInput: { flex: 1, minWidth: 0, color: colors.ink, fontSize: 16, paddingVertical: 8 },
@@ -223,7 +224,7 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   name: { color: colors.ink, fontWeight: '700', flexShrink: 1 },
   preview: { color: colors.muted, fontSize: 13 },
   rowMeta: { alignItems: 'flex-end', gap: 5 },
-  caption: { color: colors.muted, fontSize: 11 },
+  caption: { color: colors.muted, fontSize: 13 },
   badge: { borderRadius: uiScale.radius.pill, backgroundColor: colors.teal, paddingHorizontal: 7, paddingVertical: 2 },
   badgeText: { color: colors.onPrimary, fontSize: 10, fontWeight: '700' },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderBottomWidth: 1, borderColor: colors.border },
@@ -242,9 +243,9 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   ownTime: { textAlign: 'right' },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, margin: 12, padding: 6, borderWidth: 1, borderColor: colors.border, borderRadius: 18, backgroundColor: colors.glassControl },
   input: { flex: 1, minWidth: 0, color: colors.ink, fontSize: 15, paddingHorizontal: 8, paddingVertical: 8, textAlignVertical: 'top' },
-  send: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.teal },
+  send: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: colors.teal },
   disabled: { opacity: 0.5 },
-  notice: { color: colors.muted, fontSize: 12, marginHorizontal: 16 },
+  notice: { color: colors.muted, fontSize: 13, marginHorizontal: 16 },
   errorBox: { paddingHorizontal: 12, paddingVertical: 6, gap: 4 },
   errorText: { color: colors.critical, fontSize: 13 },
   retry: { color: colors.teal, fontWeight: '700', paddingVertical: 4 },

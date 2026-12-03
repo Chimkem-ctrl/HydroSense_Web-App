@@ -22,8 +22,8 @@ vi.mock('../state', () => ({
   useSession: () => ({ user: { name: 'Test User' } }),
   useTankSelection: () => ({ allTanks: state.tanks, isLoading: state.loading, error: state.error }),
 }));
-vi.mock('../theme', () => ({ useTheme: () => ({ colors: {} }) }));
-vi.mock('./ui', () => ({ Button: 'Button' }));
+vi.mock('../theme', () => ({ useTheme: () => ({ colors: { warning: '#fcd34d', critical: '#fca5a5' } }) }));
+vi.mock('./ui', () => ({ Button: 'Button', Card: 'Card' }));
 
 import { CriticalAlertModal } from './CriticalAlertModal';
 
@@ -41,12 +41,21 @@ beforeEach(() => {
 });
 
 describe('critical alert banner', () => {
+  it.each([
+    ['warning', '#fcd34d'],
+    ['critical', '#fca5a5'],
+  ] as const)('uses the %s glass tint', (severity, color) => {
+    state.severity = severity;
+    expect(elements(CriticalAlertModal()).find((node) => node.type === 'Card')?.props.toneColor).toBe(color);
+  });
+
   it('shows the tank name and keeps acknowledgement available', () => {
     const nodes = elements(CriticalAlertModal());
     const tankLine = nodes.find((node) => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.includes('Tank 01'));
     expect(tankLine).toBeDefined();
     expect(tankLine?.props.children).not.toContain('tank-uuid');
     const acknowledge = nodes.find((node) => node.props.accessibilityLabel === 'Acknowledge critical alert');
+    expect(acknowledge?.props.style).toMatchObject({ minHeight: 44, borderWidth: 1 });
     (acknowledge?.props.onPress as () => void)();
     expect(state.mutate).toHaveBeenCalledWith('alert');
   });

@@ -42,7 +42,7 @@ vi.mock('../services/pushNotifications', () => ({
 vi.mock('../theme', () => ({ useTheme: () => ({ colors: { ink: '#000', muted: '#777', border: '#c4d2e8' } }) }));
 vi.mock('./ui', () => ({ Button: 'Button' }));
 
-import { AlertPreferenceControls, DeviceMaintenanceControls } from './ProfileControls';
+import { AlertPreferenceControls } from './ProfileControls';
 
 function elements(node: ReactNode, type: string): ReactElement<Record<string, unknown>>[] {
   if (!isValidElement<Record<string, unknown>>(node)) return [];
@@ -108,15 +108,5 @@ describe('profile controls', () => {
   it('does not offer Android push on other platforms', () => {
     state.platform = 'ios';
     expect(AlertPreferenceControls()).toBeNull();
-  });
-
-  it.each([
-    ['operator', ['Request calibration']],
-    ['manager', []],
-    ['admin', []],
-  ] as const)('shows disabled device actions for %s', (role, labels) => {
-    const buttons = elements(DeviceMaintenanceControls({ role }), 'Button');
-    expect(buttons.map((item) => item.props.label)).toEqual(labels);
-    expect(buttons.every((item) => item.props.disabled === true)).toBe(true);
   });
 });

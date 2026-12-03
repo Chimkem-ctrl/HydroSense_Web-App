@@ -14,15 +14,18 @@ describe('signup phone numbers', () => {
 
   it('formats national input as international numbers for the selected country', () => {
     expect(formatSignupPhone('PH', '0917 555 0100')).toBe('+639175550100');
+    expect(formatSignupPhone('PH', '917 555 0100')).toBe('+639175550100');
+    expect(formatSignupPhone('PH', '+63 917 555 0100')).toBe('+639175550100');
     expect(formatSignupPhone('GB', '020 7946 0018')).toBe('+442079460018');
     expect(formatSignupPhone('US', '(202) 555-0123')).toBe('+12025550123');
   });
 
-  it('rejects empty, impossible, and international numbers in the national field', () => {
+  it('rejects empty, impossible, and mismatched international numbers', () => {
     expect(formatSignupPhone('PH', '')).toBeNull();
     expect(formatSignupPhone('PH', 'abc')).toBeNull();
     expect(formatSignupPhone('PH', '12')).toBeNull();
-    expect(formatSignupPhone('PH', '+639175550100')).toBeNull();
+    expect(formatSignupPhone('PH', '+442079460018')).toBeNull();
+    expect(formatSignupPhone('PH', '+63+9175550100')).toBeNull();
     expect(formatSignupPhone('PH', '0044 20 7946 0018')).toBeNull();
   });
 });

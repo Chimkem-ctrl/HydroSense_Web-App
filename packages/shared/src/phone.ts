@@ -18,7 +18,7 @@ export const PHONE_COUNTRIES = getCountries().map((code) => {
 
 export function formatSignupPhone(country: PhoneCountryCode, nationalNumber: string): string | null {
   const input = nationalNumber.trim();
-  if (!input || !/^[\d\s().-]+$/.test(input)) return null;
+  if (!input || !/^\+?[\d\s().-]+$/.test(input)) return null;
   const phone = parsePhoneNumberFromString(input, country);
   return phone?.countryCallingCode === getCountryCallingCode(country) && phone.isPossible() ? phone.number : null;
 }

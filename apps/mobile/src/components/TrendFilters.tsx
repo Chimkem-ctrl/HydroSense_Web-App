@@ -32,8 +32,8 @@ export function TrendFilters({ tanks, tankId, onTankChange, days, onDaysChange, 
       {action && <View style={{ paddingTop: 16 + uiScale.spacing[1], flexShrink: 0 }}>{action}</View>}
     </View>
     <View accessibilityLabel="Trend range" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>
-      {ranges.map((range) => <Pressable key={range.value} accessibilityRole="button" accessibilityLabel={range.value === 21 ? 'Full cycle (21 days)' : range.label} accessibilityState={{ selected: days === range.value }} onPress={() => onDaysChange(range.value)} style={{ minHeight: 40, flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: uiScale.spacing[2], borderWidth: 1, borderColor: days === range.value ? colors.teal : colors.border, borderRadius: uiScale.radius.control, backgroundColor: days === range.value ? colors.selected : colors.surface }}>
-        <Text style={{ color: days === range.value ? colors.teal : colors.ink, fontSize: uiScale.type.caption, fontWeight: '700' }}>{range.label}</Text>
+      {ranges.map((range) => <Pressable key={range.value} accessibilityRole="button" accessibilityLabel={range.value === 21 ? 'Full cycle (21 days)' : range.label} accessibilityState={{ selected: days === range.value }} onPress={() => onDaysChange(range.value)} style={{ minHeight: 44, flexGrow: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: uiScale.spacing[2], borderWidth: 1, borderColor: days === range.value ? colors.teal : colors.border, borderRadius: uiScale.radius.pill, backgroundColor: days === range.value ? colors.selected : colors.glassControl }}>
+        <Text style={{ color: days === range.value ? colors.teal : colors.ink, fontSize: 13, fontWeight: '700' }}>{range.label}</Text>
       </Pressable>)}
     </View>
     {days === 0 && <View style={{ flexDirection: width < 360 ? 'column' : 'row', gap: uiScale.spacing[2] }}>

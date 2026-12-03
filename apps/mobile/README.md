@@ -59,6 +59,11 @@ The hatchery selector combines locations reported by the tank API with Sagay
 and Benoni. Activity records show the selected tank and hatchery-wide events
 for its hatchery; without a selected tank, hatchery-wide events remain visible
 for the selected hatchery. Administrators can share filtered records as CSV.
+The Tanks screen saves an inclusive monitoring period per tank. Before a period
+is saved, it displays a 21-day period starting on the tank's existing rearing
+start date. Changing the monitoring period does not change the rearing date used
+by reports or trends. The backend migration and API update must be deployed
+before saving periods.
 On Android, CSV exports also offer **Save to folder** to save directly with a
 HydroSense filename. Choose a writable folder; Android may restrict selecting
 the Downloads root, in which case choose a subfolder. Sharing through another

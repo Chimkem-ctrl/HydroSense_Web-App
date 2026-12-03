@@ -38,6 +38,7 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 vi.mock('lucide-react-native', () => ({ ArrowLeft: 'ArrowLeft', Search: 'Search', Send: 'Send' }));
 vi.mock('./services/chat', () => ({ mobileChat: { open: state.open } }));
+vi.mock('./components/ui', () => ({ Card: 'Card' }));
 vi.mock('./state', () => ({ useSession: () => ({ user: { id: 'alice', role: 'operator' } }) }));
 vi.mock('./theme', () => ({
   uiScale: { spacing: { 3: 12 }, radius: { card: 20, control: 12, pill: 999 }, type: { title: 28 } },

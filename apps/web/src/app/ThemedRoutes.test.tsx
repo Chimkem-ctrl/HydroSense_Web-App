@@ -24,7 +24,6 @@ const routes = [
   ['/entries', 'Activity Logs'],
   ['/reports', 'Reports'],
   ['/calibration', 'Calibration & Maintenance'],
-  ['/validation', 'Validation View'],
   ['/admin/users', 'Users & Roles'],
   ['/admin/logs', 'Audit & System Logs'],
   ['/profile', 'My Profile'],
@@ -64,6 +63,14 @@ afterEach(() => {
 });
 
 describe('themed dashboard routes', () => {
+  it('does not expose the removed Validation route or navigation item', async () => {
+    window.history.replaceState({}, '', '/validation');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Live Monitor' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Validation' })).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+  });
+
   it.each([
     ['operator', 'Tank 01', '01'],
     ['manager', 'TANK 2', '02'],
@@ -366,7 +373,16 @@ describe('themed dashboard routes', () => {
     expect(within(settings).queryByRole('combobox', { name: 'Hatchery' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('combobox', { name: 'Hatchery' }));
     fireEvent.click(screen.getByRole('option', { name: 'Camiguin, Benoni Experimental Station' }));
-    await waitFor(() => expect(screen.getByText(/Benoni tank ·/)).toBeInTheDocument());
+    await waitFor(() => {
+      const reportQuery = queryClient.getQueryCache().find({ queryKey: ['report-data'], type: 'active', exact: false });
+      expect(reportQuery?.queryKey[5]).toEqual(['b']);
+      expect(reportQuery?.queryKey[6]).toBe('b');
+      expect(queryClient.isFetching({ queryKey: ['report-data'] })).toBe(0);
+      const preview = screen.getByRole('heading', { name: 'Report Preview' }).closest('section')!;
+      expect(within(preview).getByText(/Benoni tank ·/)).toBeInTheDocument();
+      expect(preview.querySelector('.dash-report-id')?.textContent).toMatch(/^RPT-\d{8}-[A-HJ-NP-Z2-9]{6}$/);
+      expect(screen.getByRole('button', { name: 'Download CSV' })).toBeEnabled();
+    });
     const preview = screen.getByRole('heading', { name: 'Report Preview' }).closest('section')!;
     const reportId = preview.querySelector('.dash-report-id')?.textContent ?? '';
     expect(reportId).toMatch(/^RPT-\d{8}-[A-HJ-NP-Z2-9]{6}$/);
@@ -423,9 +439,7 @@ describe('themed dashboard routes', () => {
     vi.spyOn(authService, 'getProfileSite').mockRejectedValue(new Error('Site lookup failed'));
     window.history.replaceState({}, '', '/profile');
     render(<App />);
-    const maintenance = await screen.findByRole('region', { name: 'Device Maintenance' });
-    expect(await within(maintenance).findByText('Site lookup failed', {}, { timeout: 5000 })).toBeInTheDocument();
-    expect(within(screen.getByRole('region', { name: 'Profile' })).getByText('Site lookup failed')).toBeInTheDocument();
+    expect(await within(screen.getByRole('region', { name: 'Profile' })).findByText('Site lookup failed', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it.each(['operator', 'manager', 'admin'] as const)('exposes the %s role on the shell and sidebar', async (role) => {
@@ -675,7 +689,7 @@ describe('themed dashboard routes', () => {
     expect(screen.getByText('2 mg/L')).toBeInTheDocument();
   });
 
-  it('orders acknowledged alerts by acknowledgement time, with missing times last', async () => {
+  it('orders acknowledged alerts by alert creation time', async () => {
     const now = Date.now();
     const newestAck = new Date(now - 60_000).toISOString();
     const olderAck = new Date(now - 120_000).toISOString();
@@ -688,10 +702,10 @@ describe('themed dashboard routes', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Acknowledged (3)' }));
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['8.2 pH', '8.1 pH', '8.3 pH']);
-    expect(rows[0].querySelector('time')).toHaveAttribute('datetime', newestAck);
+    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['8.3 pH', '8.1 pH', '8.2 pH']);
+    expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('—');
     expect(rows[1].querySelector('time')).toHaveAttribute('datetime', olderAck);
-    expect(within(rows[2]).getAllByRole('cell')[0]).toHaveTextContent('—');
+    expect(rows[2].querySelector('time')).toHaveAttribute('datetime', newestAck);
   });
 
   it('paginates alert history with arrows and resets when the page size changes', async () => {
@@ -841,7 +855,6 @@ describe('themed dashboard routes', () => {
     const dialog = screen.getByRole('dialog', { name: 'Change Password' });
     expect(within(dialog).queryByText(/Are you sure you want to change your password/)).not.toBeInTheDocument();
     expect(within(dialog).queryByText(/Enter your current password and choose a new one/)).not.toBeInTheDocument();
-    expect(dialog.closest('#device-maintenance')).toBeNull();
     for (const label of ['Current password', 'New password', 'Confirm new password']) {
       const input = within(dialog).getByLabelText(label);
       expect(input).toHaveAttribute('type', 'password');
@@ -903,14 +916,14 @@ describe('themed dashboard routes', () => {
     window.history.replaceState({}, '', '/profile');
     const { container } = render(<App />);
     await screen.findByRole('heading', { name: 'My Profile', level: 1 });
-    await screen.findByLabelText('Tank');
     const profileDetails = container.querySelector('.profile-group-main .profile-details')!;
-    const phone = within(profileDetails as HTMLElement).getByText('Phone').parentElement!;
-    expect(phone).toHaveClass('profile-contact');
-    expect(phone.nextElementSibling).toHaveClass('profile-contact');
+    const contactGroup = container.querySelector('[aria-labelledby="profile-contact"]')!;
+    const phone = within(contactGroup as HTMLElement).getByText('Phone').parentElement!;
     expect(phone.nextElementSibling).toHaveTextContent('Email');
+    expect(within(profileDetails as HTMLElement).queryByText('Phone')).not.toBeInTheDocument();
+    expect(screen.queryByText('Emergency Contact')).not.toBeInTheDocument();
     expect(Array.from(container.querySelector('.profile-layout')!.children).map((child) => child.id || 'profile-settings'))
-      .toEqual(['profile', 'profile-settings', ...(role === 'operator' ? [] : ['esp32-setup']), 'device-maintenance']);
+      .toEqual(['profile', 'profile-settings', ...(role === 'operator' ? [] : ['esp32-setup'])]);
     const settings = container.querySelector('.profile-layout > .profile-settings')!;
     expect(settings).not.toHaveClass('card');
     expect(settings.children).toHaveLength(2);
@@ -923,14 +936,15 @@ describe('themed dashboard routes', () => {
       expect(setup).toHaveClass('esp32-setup');
       const steps = within(setup).getAllByRole('listitem');
       expect(steps).toHaveLength(3);
-      expect(within(steps[1]).getByText(/Hardware ID:/)).toHaveTextContent('HS-001');
+      expect(await within(steps[1]).findByText(/HS-001/)).toBeInTheDocument();
       expect(within(steps[1]).getByRole('button', { name: 'Copy Hardware ID' })).toBeInTheDocument();
       expect(within(steps[2]).getByRole('button', { name: 'Open ESP32 Setup Page' })).toBeInTheDocument();
       expect(setup.querySelector('.esp32-setup-panel')).not.toBeInTheDocument();
     }
-    for (const name of ['Profile', 'Alert Notifications', 'Appearance', 'Device Maintenance']) {
+    for (const name of ['Profile', 'Alert Notifications', 'Appearance']) {
       expect(screen.getByRole('region', { name })).toBeInTheDocument();
     }
+    expect(screen.queryByRole('region', { name: 'Device Maintenance' })).not.toBeInTheDocument();
     expect(screen.getByText('Push alerts are available in the Android app when notifications are enabled.')).toBeInTheDocument();
     expect(screen.queryByText('Email alerts')).not.toBeInTheDocument();
     expect(screen.queryByText(/valid for sms/i)).not.toBeInTheDocument();
@@ -940,11 +954,7 @@ describe('themed dashboard routes', () => {
     expect(screen.getByRole('button', { name: 'Change password' }).closest('.profile-group')).toHaveAttribute('aria-labelledby', 'profile-details-title');
     expect(screen.queryByText('Select a hatchery to view its Tank 01 device.')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Sign out other devices' })).not.toBeInTheDocument();
-    if (role === 'operator') {
-      expect(screen.getByRole('button', { name: 'Request calibration' })).toBeDisabled();
-    } else {
-      expect(screen.queryByRole('button', { name: 'Request calibration' })).not.toBeInTheDocument();
-    }
+    expect(screen.queryByRole('button', { name: 'Request calibration' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request reboot' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reboot device' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Request a change' })).not.toBeInTheDocument();
@@ -956,15 +966,6 @@ describe('themed dashboard routes', () => {
     expect(within(appearance).getByRole('radio', { name: 'Dark' })).not.toHaveAccessibleDescription();
     expect(within(appearance).queryByText(/background/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Coming soon:/)).not.toBeInTheDocument();
-    const maintenance = screen.getByRole('region', { name: 'Device Maintenance' });
-    expect(within(maintenance).queryByRole('combobox', { name: 'Hatchery' })).not.toBeInTheDocument();
-    const tankSelect = await within(maintenance).findByLabelText('Tank');
-    fireEvent.click(tankSelect);
-    fireEvent.click(screen.getByRole('option', { name: 'Tank 01' }));
-    expect(tankSelect).toHaveTextContent('Tank 01');
-    expect(within(maintenance).queryByText('tank-one-id')).not.toBeInTheDocument();
-    expect(within(maintenance).queryByText('HS-001')).not.toBeInTheDocument();
-    expect(within(maintenance).queryByText(/reboot action/i)).not.toBeInTheDocument();
     expect(screen.queryByText('Active Sessions')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: /Light/ }));
     expect(document.documentElement).toHaveAttribute('data-theme', 'light');
@@ -997,33 +998,6 @@ describe('themed dashboard routes', () => {
     render(<App />);
     await screen.findByRole('region', { name: 'Alert Notifications' });
     expect(screen.queryByText(/valid for sms/i)).not.toBeInTheDocument();
-  });
-
-  it('offers backend tanks for the selected hatchery in maintenance', async () => {
-    signInAs('admin');
-    vi.spyOn(api, 'listTanks').mockResolvedValue([
-      { id: 'tank-one-id', name: 'Tank 01', site: 'Camiguin, Sagay Multispecies Hatchery', rearingStartDate: '2026-01-01', deviceId: 'HS-001' },
-      { id: 'tank-two-id', name: 'Tank 02', site: 'Camiguin, Benoni Experimental Station', rearingStartDate: '2026-01-01', deviceId: 'HS-002' },
-    ]);
-    window.history.replaceState({}, '', '/profile');
-    render(<App />);
-    const maintenance = await screen.findByRole('region', { name: 'Device Maintenance' });
-    fireEvent.click(screen.getByRole('combobox', { name: 'Hatchery' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Camiguin, Sagay Multispecies Hatchery' }));
-    const tankSelect = await within(maintenance).findByRole('combobox', { name: 'Tank' });
-    fireEvent.click(tankSelect);
-    expect(screen.getByRole('option', { name: 'Tank 01' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Tank 02' })).toBeNull();
-    fireEvent.click(screen.getByRole('option', { name: 'Tank 01' }));
-    expect(tankSelect).toHaveTextContent('Tank 01');
-    fireEvent.click(screen.getByRole('combobox', { name: 'Hatchery' }));
-    fireEvent.click(screen.getByRole('option', { name: 'Camiguin, Benoni Experimental Station' }));
-    expect(tankSelect).toHaveTextContent('Select a tank');
-    fireEvent.click(tankSelect);
-    expect(screen.queryByRole('option', { name: 'Tank 01' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: 'Tank 02' }));
-    expect(tankSelect).toHaveTextContent('Tank 02');
-    expect(within(maintenance).queryByText('HS-001')).not.toBeInTheDocument();
   });
 
   it.each(['/settings', '/settings/notifications'])('redirects %s to profile', async (path) => {
@@ -1098,6 +1072,54 @@ describe('themed dashboard routes', () => {
     expect(status?.parentElement).toHaveClass('dash-calibration');
     expect(status?.parentElement).not.toBe(form?.parentElement);
     expect(status).toHaveClass('dash-calibration-summary');
+    const control = screen.getByRole('heading', { name: 'DO Sensor Control' }).closest('section')!;
+    expect(screen.queryByRole('heading', { name: 'Salinity' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Maintenance Checklist' }).closest('section')!.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(control).queryByLabelText('Salinity (PPM)')).not.toBeInTheDocument();
+    expect(within(control).queryByRole('button', { name: 'Set salinity' })).not.toBeInTheDocument();
+    expect(within(control).getByRole('button', { name: '100% calibration' })).toBeInTheDocument();
+    const send = vi.spyOn(api, 'sendDeviceCommand');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(within(control).getByRole('button', { name: 'Zero calibration' }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith({ tankId: 'calibration-tank', type: 'do_calibrate_zero' }));
+  });
+
+  it('marks an overdue calibration done and removes it from the pending status', async () => {
+    signInAs('manager');
+    const log = { id: 'cal-1', tankId: 'tank', parameter: 'ph' as const, standard: 'Buffer', before: 6.8, after: 7, date: '2020-01-01', nextDue: '2020-02-01', user: 'Technician' };
+    vi.spyOn(api, 'listTanks').mockResolvedValue([{ id: 'tank', name: 'Tank 01', site: 'Sagay', rearingStartDate: '2020-01-01', deviceId: 'device' }]);
+    const list = vi.spyOn(api, 'listCalibrationLogs').mockResolvedValue([log]);
+    const complete = vi.spyOn(api, 'completeCalibrationLog').mockImplementation(async () => {
+      const completed = { ...log, completedAt: '2026-01-01T00:00:00Z', completedBy: 'Technician' };
+      list.mockResolvedValue([completed]);
+      return completed;
+    });
+    window.history.replaceState({}, '', '/calibration');
+    render(<App />);
+    const button = await screen.findByRole('button', { name: /Mark pH due .* done/i });
+    expect(screen.getByText('Overdue')).toBeInTheDocument();
+    fireEvent.click(button);
+    await screen.findByText('Done by Technician');
+    expect(complete).toHaveBeenCalledWith('cal-1', expect.any(String));
+    expect(screen.getByText('No pending calibration schedules')).toBeInTheDocument();
+    expect(screen.queryByText('Overdue')).not.toBeInTheDocument();
+  });
+
+  it('sends calibration dates as calendar dates', async () => {
+    signInAs('manager');
+    vi.spyOn(api, 'listTanks').mockResolvedValue([{ id: 'tank', name: 'Tank 01', site: 'Sagay', rearingStartDate: '2020-01-01', deviceId: 'device' }]);
+    const list = vi.spyOn(api, 'listCalibrationLogs').mockResolvedValue([]);
+    const create = vi.spyOn(api, 'createCalibrationLog').mockResolvedValue({ id: 'new', tankId: 'tank', parameter: 'ph', standard: 'Buffer', before: 6.8, after: 7, date: '2026-01-01', nextDue: '2026-02-01', user: 'Technician' });
+    window.history.replaceState({}, '', '/calibration');
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Log Calibration' });
+    await waitFor(() => expect(list).toHaveBeenCalledWith('tank'));
+    fireEvent.change(screen.getByLabelText('Before'), { target: { value: '6.8' } });
+    fireEvent.change(screen.getByLabelText('After'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Calibration date'), { target: { value: '2026-01-01' } });
+    fireEvent.change(screen.getByLabelText('Next due'), { target: { value: '2026-02-01' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save calibration log' }));
+    await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-01-01', nextDue: '2026-02-01' })));
   });
 
   it('marks an overdue calibration done and removes it from the pending status', async () => {

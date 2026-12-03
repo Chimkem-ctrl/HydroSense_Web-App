@@ -33,9 +33,9 @@ describe('mobile API sign-in', () => {
 });
 
 const signup: SignUpValues = {
-  firstName: ' Jane ', lastName: ' Smith ', employeeId: ' EMP-1 ', phone: '+63 912 345 6789',
+  firstName: ' Jane ', lastName: ' Smith ', phone: '+63 912 345 6789',
   email: ' Jane@Example.test ', hatcheryId: HATCHERY.id, requestedRole: 'operator',
-  address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Address' }, emergencyContactName: ' Contact ', emergencyContactPhone: '+63 912 345 6789',
+  address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Address' },
   password: 'TestPass123', confirmPassword: 'TestPass123', termsAccepted: true,
 };
 
@@ -58,9 +58,8 @@ describe('mobile account request', () => {
       method: 'POST',
       body: JSON.stringify({
         email: 'jane@example.test', password: 'TestPass123',
-        firstName: 'Jane', lastName: 'Smith', employeeId: 'EMP-1',
-        phone: '+63 912 345 6789', address: signup.address, emergencyContactName: 'Contact',
-        emergencyContactPhone: '+63 912 345 6789', hatcheryId: HATCHERY.id, requestedRole: 'operator',
+        firstName: 'Jane', lastName: 'Smith',
+        phone: '+63 912 345 6789', address: signup.address, hatcheryId: HATCHERY.id, requestedRole: 'operator',
       }),
     }));
   });

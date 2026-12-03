@@ -2,7 +2,7 @@ import { Children, isValidElement, useContext } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-const themeState = vi.hoisted(() => ({ reduceTransparency: false, platform: 'android' }));
+const themeState = vi.hoisted(() => ({ reduceTransparency: false, platform: 'android', mode: 'light', width: 440, height: 900 }));
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
   useContext: vi.fn(),
@@ -23,7 +23,7 @@ vi.mock('react-native', () => ({
   Text: 'Text',
   TextInput: 'TextInput',
   View: 'View',
-  useWindowDimensions: () => ({ width: 440, height: 900 }),
+  useWindowDimensions: () => ({ width: themeState.width, height: themeState.height }),
 }));
 vi.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
 vi.mock('expo-blur', () => ({ BlurTargetView: 'blur-target', BlurView: 'blur-view' }));
@@ -33,10 +33,10 @@ vi.mock('lucide-react-native', () => ({ CalendarDays: 'CalendarDays', ChevronLef
 vi.mock('../theme', () => ({
   authColors: { ink: '#fff', muted: '#ddd', caption: '#ddd', placeholder: '#aaa', border: '#888', panel: '#123', panelTop: '#123', solidPanel: '#123', background: '#000', accent: '#abc', focus: '#2563eb', scrimTop: '#000', scrimBottom: '#000' },
   uiScale: { spacing: { 1: 4, 2: 8, 3: 12, 4: 16, 5: 24, 6: 32 }, type: {}, radius: { card: 20 } },
-  useTheme: () => ({ colors: { canvas: '#eaf3ff', surface: '#ffffff', glassControl: 'rgba(255,255,255,0.25)', backgroundVia: '#dfeafe', backgroundTo: '#f3eefe' }, reduceTransparency: themeState.reduceTransparency }),
+  useTheme: () => ({ mode: themeState.mode, colors: { canvas: '#eaf3ff', surface: '#ffffff', card: themeState.mode === 'dark' ? '#122040' : 'rgba(255,255,255,0.82)', border: '#c4d2e8', glassControl: 'rgba(255,255,255,0.25)', backgroundVia: '#dfeafe', backgroundTo: '#f3eefe' }, reduceTransparency: themeState.reduceTransparency }),
 }));
 
-import { BlurTargetContext, Brand, CalendarFilterField, Card, Chip, FilterField, GlassDialog, Page } from './ui';
+import { BlurTargetContext, Brand, CalendarFilterField, Card, CenteredModal, Chip, FilterField, GlassDialog, Page } from './ui';
 
 type ElementProps = { children?: ReactNode; style?: unknown; contentContainerStyle?: unknown; resizeMode?: string; intensity?: number; blurReductionFactor?: number; tint?: string; ref?: unknown; accessibilityLabel?: string; accessibilityState?: unknown; onChangeText?: (value: string) => void; onPress?: () => void; edges?: string[]; behavior?: string; keyboardShouldPersistTaps?: string; keyboardDismissMode?: string; onFocusCapture?: (event: { nativeEvent: { target: number } }) => void; onBlurCapture?: (event: { nativeEvent: { target: number } }) => void; onKeyboardDidShow?: () => void; pointerEvents?: string };
 
@@ -131,6 +131,30 @@ describe('header brand', () => {
   });
 });
 
+describe('centered modal cards', () => {
+  it('centers a bounded scrollable card and avoids the keyboard', () => {
+    const modal = CenteredModal({ visible: true, onRequestClose: vi.fn(), children: 'Content' });
+    expect(modal.props.transparent).toBe(true);
+    const overlay = findElement(modal, 'KeyboardAvoidingView');
+    expect(overlay?.props.behavior).toBe('height');
+    expect(flattenStyle(overlay?.props.style)).toMatchObject({ justifyContent: 'center', alignItems: 'center' });
+    const scroll = findElement(modal, 'ScrollView');
+    expect(flattenStyle(scroll?.props.style)).toMatchObject({ maxWidth: 520, maxHeight: 826, flexShrink: 1 });
+    expect(scroll?.props.keyboardShouldPersistTaps).toBe('handled');
+    expect(flattenStyle(findElement(scroll, 'View')?.props.style)).toMatchObject({ borderRadius: 16, backgroundColor: '#ffffff' });
+
+    themeState.width = 360;
+    themeState.height = 640;
+    try {
+      const smallerScroll = findElement(CenteredModal({ visible: true, onRequestClose: vi.fn(), children: 'Content' }), 'ScrollView');
+      expect(flattenStyle(smallerScroll?.props.style)).toMatchObject({ width: '100%', maxHeight: 566, flexShrink: 1 });
+    } finally {
+      themeState.width = 440;
+      themeState.height = 900;
+    }
+  });
+});
+
 describe('page background layers', () => {
   it('avoids the keyboard and keeps scroll inputs accessible', () => {
     const page = Page({ children: 'Content' });
@@ -201,6 +225,46 @@ describe('page background layers', () => {
   });
 
   describe('frosted cards', () => {
+    it('applies the dashboard surface to app cards without changing authentication cards', () => {
+      vi.mocked(useContext).mockReturnValueOnce({ current: null }).mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(true);
+      const card = Card({ children: 'App content' });
+      expect(flattenStyle(findElement(card, 'View')?.props.style)).toMatchObject({
+        padding: 16, borderRadius: 16, borderColor: '#c4d2e8', backgroundColor: 'rgba(255,255,255,0.82)',
+      });
+
+      vi.mocked(useContext).mockReturnValueOnce({ current: null }).mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(true);
+      const auth = Card({ children: 'Auth content', auth: true });
+      expect(flattenStyle(findElement(auth, 'View')?.props.style)).toMatchObject({ borderRadius: 20, borderColor: '#888', backgroundColor: 'transparent' });
+    });
+
+    it('uses a translucent dark surface and a solid fallback for dashboard cards', () => {
+      themeState.mode = 'dark';
+      try {
+        vi.mocked(useContext).mockReturnValueOnce({ current: null }).mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const card = Card({ children: 'Content' });
+        expect(flattenStyle(findElement(card, 'View')?.props.style).backgroundColor).toBe('rgba(18,32,64,0.8)');
+        expect(findElement(card, 'blur-view')).toBeDefined();
+
+        vi.mocked(useContext).mockReturnValueOnce(null).mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const fallback = Card({ children: 'Content' });
+        expect(flattenStyle(findElement(fallback, 'View')?.props.style).backgroundColor).toBe('#122040');
+        expect(findElement(fallback, 'blur-view')).toBeUndefined();
+
+        themeState.reduceTransparency = true;
+        vi.mocked(useContext).mockReturnValueOnce({ current: null }).mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(true);
+        const reduced = Card({ children: 'Content' });
+        expect(flattenStyle(findElement(reduced, 'View')?.props.style).backgroundColor).toBe('#122040');
+        expect(findElement(reduced, 'blur-view')).toBeUndefined();
+        themeState.reduceTransparency = false;
+
+        vi.mocked(useContext).mockReturnValueOnce({ current: null }).mockReturnValueOnce(false).mockReturnValueOnce(false).mockReturnValueOnce(false);
+        expect(flattenStyle(findElement(Card({ children: 'Chat', dashboard: true }), 'View')?.props.style).backgroundColor).toBe('rgba(18,32,64,0.8)');
+      } finally {
+        themeState.mode = 'light';
+        themeState.reduceTransparency = false;
+      }
+    });
+
     it('blurs outer cards only and uses a transparent nested card', () => {
       vi.mocked(useContext).mockReturnValueOnce({ current: null }).mockReturnValueOnce(false);
       const outer = Card({ children: 'Outer' });

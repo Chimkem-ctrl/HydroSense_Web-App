@@ -1,4 +1,4 @@
-import type { ActivityLog, AdvisoryRuleSettings, AlertItem, AlertNotification, CalibrationLog, DashboardUser, ManualEntry, Reading, Tank, Threshold, ValidationRow, ValidationTolerance } from '../types';
+import type { ActivityLog, AdvisoryRuleSettings, AlertItem, AlertNotification, CalibrationLog, DashboardUser, DeviceCommand, DeviceCommandType, ManualEntry, Reading, Tank, Threshold, ValidationRow, ValidationTolerance } from '../types';
 import type { AcknowledgeAlertInput, CreateCalibrationInput, HardwareDevice, HydroSenseApi, ReadingQuery, SaveReportInput } from './types';
 import { formatTankName } from '../format';
 
@@ -64,6 +64,9 @@ export class HttpApiClient implements HydroSenseApi {
     const created = await this.request<Tank>('/v1/tanks', { method: 'POST', body: JSON.stringify({ ...tank, changedBy }) });
     return { ...created, name: formatTankName(created.name) };
   }
+  updateMonitoringPeriod(tankId: string, startDate: string, endDate: string) {
+    return this.request<Tank>(`/v1/tanks/${encodeURIComponent(tankId)}/monitoring-period`, { method: 'PUT', body: JSON.stringify({ startDate, endDate }) });
+  }
   deleteTank(tankId: string, changedBy: string) {
     const params = new URLSearchParams({ changed_by: changedBy });
     return this.request<void>(`/v1/tanks/${encodeURIComponent(tankId)}?${params}`, { method: 'DELETE' });
@@ -107,6 +110,10 @@ export class HttpApiClient implements HydroSenseApi {
   }
   completeCalibrationLog(id: string, _changedBy: string) {
     return this.request<CalibrationLog>(`/v1/calibrations/${encodeURIComponent(id)}/complete`, { method: 'POST' });
+  }
+  listDeviceCommands(tankId: string) { return this.requestList<DeviceCommand>(`/v1/device-commands?tank_id=${encodeURIComponent(tankId)}`); }
+  sendDeviceCommand(command: { tankId: string; type: DeviceCommandType; value?: number }) {
+    return this.request<DeviceCommand>('/v1/device-commands', { method: 'POST', body: JSON.stringify(command) });
   }
   listValidationRows(tankId?: string) { return this.requestList<ValidationRow>(`/v1/validation${tankId ? `?tank_id=${encodeURIComponent(tankId)}` : ''}`); }
   getValidationTolerances() { return this.request<ValidationTolerance>('/v1/validation/tolerances'); }

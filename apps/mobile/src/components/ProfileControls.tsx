@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, Linking, Platform, Text } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import type { Role } from '@hydrosense/shared';
 import { useTheme } from '../theme';
 import { Button } from './ui';
 import { getPushErrorMessage, PushDevelopmentBuildRequiredError, PushSettingsRequiredError, registerAndroidPush } from '../services/pushNotifications';
@@ -72,8 +71,4 @@ export function AlertPreferenceControls() {
     <Button label={pending ? 'Enabling notifications...' : 'Enable push notifications'} secondary disabled={pending} onPress={() => void enablePush()} />
     {message ? <Text accessibilityLiveRegion="polite" style={{ color: colors.ink }}>{message}</Text> : null}
   </>;
-}
-
-export function DeviceMaintenanceControls({ role }: { role: Role }) {
-  return role === 'operator' ? <Button label="Request calibration" secondary disabled onPress={() => {}} /> : null;
 }

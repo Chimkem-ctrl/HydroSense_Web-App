@@ -31,7 +31,7 @@ export default function PhoneField({ label, name, value, country, error, onChang
         </select>
       </div>
       <input id={name} name={name} type="tel" autoComplete={name === 'phone' ? 'tel-national' : 'off'}
-        placeholder="National number" value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={Boolean(error)}
+        placeholder="National or international number" value={value} onChange={(event) => onChange(event.target.value)} aria-invalid={Boolean(error)}
         aria-describedby={error ? errorId : undefined} required />
     </div>
     {error && <span className="field-error" id={errorId} role="alert">{error}</span>}

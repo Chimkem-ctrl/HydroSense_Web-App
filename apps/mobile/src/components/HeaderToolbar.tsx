@@ -49,7 +49,8 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
   const chatThreads = useQuery({ queryKey: ['mobile-chat', 'threads', user?.id], queryFn: mobileChat.threads, enabled: Boolean(user), refetchInterval: 10_000 });
   const latestReading = useQuery({ queryKey: ['latest-reading', tankId], queryFn: () => api.getLatestReading(tankId), enabled: Boolean(user && tankId) });
   const [, updateClock] = useState(0);
-  const openAlertItems = alerts.data?.filter((item) => item.status === 'open') ?? [];
+  const openAlertItems = (alerts.data ?? []).filter((item) => item.status === 'open')
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   const openAlerts = alerts.data ? openAlertItems.length : undefined;
   const alertCount = openAlerts === undefined ? undefined : openAlerts + (pending.data?.length ?? 0);
   const unreadMessages = chatThreads.data?.reduce((total, thread) => total + thread.unreadCount, 0) ?? 0;
@@ -94,23 +95,23 @@ export function HeaderToolbar({ navigation, route }: BottomTabHeaderProps) {
       <View onLayout={(event) => { const { y, height } = event.nativeEvent.layout; setHeaderLayout((current) => ({ ...current, rowY: y, rowHeight: height })); }} style={[styles.brandRow, { gap: buttonGap }]}>
         {!isBottomBarRoute(route.name) && <Pressable accessibilityRole="button" accessibilityLabel="Back to More" onPress={() => navigation.navigate('More')} style={styles.iconButton}><ArrowLeft size={20} color={colors.ink} /></Pressable>}
         <View style={styles.brandSlot}><Brand compact showCaption={width >= 420} /></View>
-        <Pressable accessibilityRole="button" accessibilityLabel={chatLabel} accessibilityState={{ selected: route.name === 'Chat' }} onPress={() => goTo('Chat')} style={[styles.iconButton, route.name === 'Chat' && styles.activeIconButton]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={chatLabel} accessibilityState={{ selected: route.name === 'Chat' }} onPress={() => goTo('Chat')} style={styles.headerAction}>
           <MessageCircle size={20} color={route.name === 'Chat' ? colors.teal : colors.ink} />
           {unreadMessages > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{unreadMessages > 99 ? '99+' : unreadMessages}</Text></View>}
         </Pressable>
-        <Menu visible={panel === 'notifications'} onDismiss={() => setPanel(null)} anchorPosition="bottom" style={{ marginTop: menuOffset }} contentStyle={[menuStyles.popover, { width: notificationMenuWidth, backgroundColor: menuColors.surface }]} anchor={<Pressable accessibilityRole="button" accessibilityLabel={alerts.isError ? 'Alerts unavailable; open alerts' : alertCount === undefined ? 'Loading alerts; open alerts' : `${alertCount} open alerts and pending requests${pending.isError ? ', account requests unavailable' : ''}`} accessibilityState={{ expanded: panel === 'notifications' }} onPress={() => setPanel(panel === 'notifications' ? null : 'notifications')} style={styles.iconButton}>
+        <Menu visible={panel === 'notifications'} onDismiss={() => setPanel(null)} anchorPosition="bottom" style={{ marginTop: menuOffset }} contentStyle={[menuStyles.popover, { width: notificationMenuWidth, backgroundColor: menuColors.surface }]} anchor={<Pressable accessibilityRole="button" accessibilityLabel={alerts.isError ? 'Alerts unavailable; open alerts' : alertCount === undefined ? 'Loading alerts; open alerts' : `${alertCount} open alerts and pending requests${pending.isError ? ', account requests unavailable' : ''}`} accessibilityState={{ expanded: panel === 'notifications' }} onPress={() => setPanel(panel === 'notifications' ? null : 'notifications')} style={styles.headerAction}>
           <Bell size={20} color={menuColors.teal} />
           {alertCount !== undefined && alertCount > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{alertCount > 99 ? '99+' : alertCount}</Text></View>}
         </Pressable>}>
           {panel === 'notifications' && <ScrollView style={{ maxHeight: menuMaxHeight }} contentContainerStyle={menuStyles.popoverContent}>
             <Text style={menuStyles.panelTitle}>Notifications</Text>
-            {pending.data && pending.data.length > 0 && <Pressable accessibilityRole="button" onPress={() => goTo('Users')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: menuColors.teal }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{pending.data.length} pending account {pending.data.length === 1 ? 'request' : 'requests'}</Text><Text style={menuStyles.description}>Review in Users & roles</Text></View></Pressable>}
             {openAlertItems.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => goTo('Alerts')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: item.severity === 'critical' ? colors.critical : colors.warning }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{formatMeasuredParameterLabel(item.parameter)} {item.severity}</Text><Text style={menuStyles.description}>{item.value} · {item.threshold}</Text></View></Pressable>)}
+            {pending.data && pending.data.length > 0 && <Pressable accessibilityRole="button" onPress={() => goTo('Users')} style={menuStyles.notification}><View style={[menuStyles.dot, { backgroundColor: menuColors.teal }]} /><View style={{ flex: 1 }}><Text style={menuStyles.itemText}>{pending.data.length} pending account {pending.data.length === 1 ? 'request' : 'requests'}</Text><Text style={menuStyles.description}>Review in Users & roles</Text></View></Pressable>}
             {!alertCount && <Text style={menuStyles.description}>No current notifications.</Text>}
             <Pressable accessibilityRole="button" onPress={() => goTo('Alerts')} style={menuStyles.viewAll}><Text style={menuStyles.viewAllText}>View all</Text></Pressable>
           </ScrollView>}
         </Menu>
-        <Menu visible={panel === 'account'} onDismiss={() => setPanel(null)} anchorPosition="bottom" style={{ marginTop: menuOffset }} contentStyle={[menuStyles.popover, { width: accountMenuWidth, backgroundColor: menuColors.surface }]} anchor={<Pressable accessibilityRole="button" accessibilityLabel={`Account menu for ${user?.name ?? 'user'}`} accessibilityState={{ expanded: panel === 'account' }} onPress={() => setPanel(panel === 'account' ? null : 'account')} style={styles.avatar}><UserRound size={21} color={menuColors.teal} /></Pressable>}>
+        <Menu visible={panel === 'account'} onDismiss={() => setPanel(null)} anchorPosition="bottom" style={{ marginTop: menuOffset }} contentStyle={[menuStyles.popover, { width: accountMenuWidth, backgroundColor: menuColors.surface }]} anchor={<Pressable accessibilityRole="button" accessibilityLabel={`Account menu for ${user?.name ?? 'user'}`} accessibilityState={{ expanded: panel === 'account' }} onPress={() => setPanel(panel === 'account' ? null : 'account')} style={styles.headerAction}><UserRound size={21} color={menuColors.teal} /></Pressable>}>
           {panel === 'account' && <ScrollView style={{ maxHeight: menuMaxHeight }} contentContainerStyle={menuStyles.popoverContent}>
             <View style={menuStyles.accountIdentity}><Text style={menuStyles.panelTitle}>{user?.name}</Text><Text style={menuStyles.description}>{user?.role}</Text></View>
             <View accessibilityLabel={`Connection ${connectionLabel}`} style={menuStyles.connection}>
@@ -141,8 +142,7 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: headerButtonGap },
   brandSlot: { flex: 1, minWidth: 0, overflow: 'hidden' },
   iconButton: { width: headerButtonSize, height: headerButtonSize, flexShrink: 0, borderRadius: uiScale.radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
-  activeIconButton: { backgroundColor: colors.selected, borderColor: colors.teal },
-  avatar: { width: headerButtonSize, height: headerButtonSize, flexShrink: 0, borderRadius: uiScale.radius.pill, backgroundColor: colors.selected, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  headerAction: { width: headerButtonSize, height: headerButtonSize, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: -3, right: -3, minWidth: 20, height: 20, paddingHorizontal: 3, borderRadius: 10, backgroundColor: '#b51c1c', alignItems: 'center', justifyContent: 'center' },
   badgeText: { color: 'white', fontWeight: '700', fontSize: uiScale.type.caption },
   connection: { minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14 },

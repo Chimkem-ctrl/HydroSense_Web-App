@@ -92,14 +92,7 @@ export default function AlertsPage() {
   const items = rangeAlerts
     .filter((alert) => alert.status === tab &&
       (severity === 'all' || alert.severity === severity))
-    .sort((left, right) => {
-      if (tab === 'acknowledged') {
-        const leftTime = acknowledgementTime(left) ?? -Infinity;
-        const rightTime = acknowledgementTime(right) ?? -Infinity;
-        if (leftTime !== rightTime) return rightTime > leftTime ? 1 : -1;
-      }
-      return right.createdAt.localeCompare(left.createdAt);
-    });
+    .sort((left, right) => (Date.parse(right.createdAt) || 0) - (Date.parse(left.createdAt) || 0));
   const statusCounts = rangeAlerts.reduce<Record<AlertTab, number>>((counts, alert) => {
     counts[alert.status] += 1;
     return counts;

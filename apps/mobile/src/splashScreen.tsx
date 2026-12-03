@@ -103,7 +103,7 @@ const createStyles = (width: number) => StyleSheet.create({
   overlay: StyleSheet.absoluteFill,
   scrim: StyleSheet.absoluteFill,
   safeArea: { flex: 1 },
-  content: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: width < 400 ? 22 : 28, paddingHorizontal: 24 },
+  content: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 24, paddingHorizontal: 24 },
   logo: { width: 72, height: 96 },
   title: {
     color: '#f5f7fb',
@@ -117,8 +117,8 @@ const createStyles = (width: number) => StyleSheet.create({
     textShadowRadius: 12,
   },
   divider: { width: 96, height: 1, backgroundColor: 'rgba(245,247,251,0.55)' },
-  tagline: { maxWidth: width < 400 ? 280 : 360, color: '#b6c4d2', fontSize: 11, letterSpacing: 2, lineHeight: 19, textAlign: 'center' },
-  cta: { borderWidth: 1, borderColor: 'rgba(245,247,251,0.7)', borderRadius: 999, paddingVertical: 13, paddingHorizontal: 34 },
+  tagline: { maxWidth: width < 400 ? 280 : 360, color: '#b6c4d2', fontSize: 13, letterSpacing: 2, lineHeight: 20, textAlign: 'center' },
+  cta: { minHeight: 44, justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(245,247,251,0.7)', borderRadius: 16, paddingVertical: 13, paddingHorizontal: 34, backgroundColor: 'rgba(18,32,64,0.7)' },
   ctaDisabled: { opacity: 0.5 },
   ctaPressed: { backgroundColor: 'rgba(255,255,255,0.1)' },
   ctaFocused: {
@@ -130,5 +130,5 @@ const createStyles = (width: number) => StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
-  ctaText: { color: '#f5f7fb', fontSize: 11, letterSpacing: 2, textTransform: 'uppercase' },
+  ctaText: { color: '#f5f7fb', fontSize: 13, letterSpacing: 2, textTransform: 'uppercase' },
 });

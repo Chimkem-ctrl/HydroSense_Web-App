@@ -26,3 +26,10 @@ it('reveals date inputs independently and toggles its own expansion', () => {
   expect(onToggle).toHaveBeenCalledOnce();
   expect(elements(FilterDropdown({ label: 'Date range', summary: 'Start to end', icon: null, expanded: false, onToggle, children: <input /> }), 'input')).toHaveLength(0);
 });
+
+it('keeps the filter and its choices at least 44 pixels tall', () => {
+  const root = FilterDropdown({ label: 'Status', summary: 'All', icon: null, expanded: true, onToggle: vi.fn(), options: [{ value: 'all', label: 'All' }], value: 'all', onChange: vi.fn() });
+  const [trigger, option] = elements(root, 'Pressable');
+  expect((trigger.props.style as Array<{ minHeight?: number }>)[0].minHeight).toBe(44);
+  expect((option.props.style as { minHeight?: number }).minHeight).toBe(44);
+});

@@ -12,6 +12,13 @@ This directory contains the HydroSense Supabase PostgreSQL database, authenticat
 
 ## Live monitoring rollout
 
+The mobile Tanks screen stores its monitoring period independently of the
+rearing start date. Apply `20261202130000_tank_monitoring_period.sql` before
+deploying the API with `PUT /v1/tanks/{id}/monitoring-period`. The endpoint
+accepts inclusive `startDate` and `endDate` calendar dates. Administrators,
+operators, and managers can update tanks available to their role; managers
+remain restricted to their assigned hatchery.
+
 The new hardware endpoint `/v1/ingest/live` evaluates each timestamped sample
 transactionally. Ordinary samples are broadcast on private Realtime channels;
 scheduled samples and every threshold violation are persisted. New alerts and
@@ -108,6 +115,7 @@ Important relationships:
 - Alert responses belong to an alert.
 - Deleting a tank cascades to readings, alerts, and calibration records associated with it.
 - Every Supabase Auth user is linked to a profile with the same UUID.
+- Apply `20261201010000_employee_ids_admin_chat.sql` before deploying the updated API and clients. Approval assigns a role-prefixed sequential ID using a transactional database counter initialized from existing IDs; existing IDs are not rewritten. Administrator chat is always enabled.
 - Hatchery-wide activity records carry a hatchery ID. Migration `20261120120000_activity_hatchery.sql` assigns existing unlabelled hatchery-wide records to Sagay; tank-scoped records use the tank's site. Apply this migration before deploying the updated API function.
 - Apply `20261130100000_hardware_inventory.sql` before deploying the API and updated clients. It seeds existing tank and device IDs; an admin can register additional IDs and names from the tank registration form, where managers and admins can select unassigned hardware.
 - `20261130110000_monitoring_query_indexes.sql` adds indexes for recent readings, alerts, and activity and changes the latest-reading function to an indexed lookup per tank. Regular index creation can block writes: schedule the migration during a maintenance window, or build the same indexes concurrently outside a transaction before applying it. Compare `EXPLAIN (ANALYZE, BUFFERS)` and write overhead on representative data before and after deployment.

@@ -21,17 +21,22 @@ describe('range bar', () => {
   it('aligns the colored range, marker and labels with the configured thresholds', () => {
     const gauge = safeRangeGauge(30, { parameter: 'temperature', min: 28, max: 32 });
     if (!gauge) throw new Error('Expected a valid gauge.');
-    const root = RangeBar({ gauge, min: 28, max: 32, accessibilityLabel: 'Temperature, 30 °C. Safe 28–32 °C. Normal.' });
+    const root = RangeBar({ gauge, min: 28, max: 32, markerColor: '#00aa00', accessibilityLabel: 'Temperature, 30 °C. Safe 28–32 °C. Normal.' });
     expect(root.props.accessibilityLabel).toContain('Safe 28–32 °C');
     expect(elements(root, 'LinearGradient')[0].props.style).toMatchObject({ left: '25%', width: '50%' });
     expect(elements(root, 'View').some((item) => (item.props.style as { left?: string })?.left === '50%')).toBe(true);
+    expect(elements(root, 'View').some((item) => (item.props.style as { borderColor?: string; backgroundColor?: string })?.borderColor === '#00aa00' && (item.props.style as { backgroundColor?: string }).backgroundColor === '#ffffff')).toBe(true);
     expect(elements(root, 'Text').map((item) => item.props.children)).toEqual([28, 32]);
+    expect(elements(root, 'Text').map((item) => item.props.style)).toEqual([
+      expect.objectContaining({ left: '25%', marginLeft: -24, textAlign: 'center' }),
+      expect.objectContaining({ left: '75%', marginLeft: -24, textAlign: 'center' }),
+    ]);
   });
 
   it('clamps the marker and leaves the upper end safe when only a minimum is set', () => {
     const gauge = safeRangeGauge(20, { parameter: 'do', min: 5 });
     if (!gauge) throw new Error('Expected a valid gauge.');
-    const root = RangeBar({ gauge, min: 5, accessibilityLabel: 'Dissolved oxygen' });
+    const root = RangeBar({ gauge, min: 5, markerColor: '#ffaa00', accessibilityLabel: 'Dissolved oxygen' });
     expect(elements(root, 'LinearGradient')[0].props.style).toMatchObject({ left: '50%', width: '50%' });
     expect(elements(root, 'View').some((item) => (item.props.style as { left?: string })?.left === '100%')).toBe(true);
     expect(elements(root, 'Text').map((item) => item.props.children)).toEqual([5]);

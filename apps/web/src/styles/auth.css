@@ -256,8 +256,9 @@
   text-align: left;
 }
 
-.signup-panel .signup-phone-field {
+.signup-phone-field {
   display: flex;
+  flex-wrap: nowrap;
   align-items: stretch;
   padding: 0;
   overflow: hidden;

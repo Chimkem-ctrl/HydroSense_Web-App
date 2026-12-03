@@ -170,7 +170,7 @@ export default function TankOverviewPage() {
   const filteredRows = (query.data ?? []).filter(({ tank, reading }) => {
     const searchText = `${tank.name} ${tank.deviceId} ${tank.site}`.toLocaleLowerCase();
     const device = devices.data?.find((item) => item.deviceId === tank.deviceId);
-    const hasRecentReading = Boolean(reading && Date.now() - new Date(reading.timestamp).getTime() <= 15 * 60 * 1000);
+    const hasRecentReading = Boolean(reading && Date.now() - new Date(reading.timestamp).getTime() <= 75 * 60 * 1000);
     const online = Boolean(device?.online || hasRecentReading);
     return visibleTanks.some((item) => item.id === tank.id) && searchText.includes(search.trim().toLocaleLowerCase()) &&
       (statusFilter === 'all' || (statusFilter === 'online' ? online : Boolean(device && !device.online && !hasRecentReading)));
@@ -270,7 +270,7 @@ export default function TankOverviewPage() {
                   {filteredRows.map(({ tank, reading, alerts }) => {
                     const device = devices.data?.find((item) => item.deviceId === tank.deviceId);
                     const signal = recentWifiSignal(device, now);
-                    const hasRecentReading = Boolean(reading && Date.now() - new Date(reading.timestamp).getTime() <= 15 * 60 * 1000);
+                    const hasRecentReading = Boolean(reading && Date.now() - new Date(reading.timestamp).getTime() <= 75 * 60 * 1000);
                     const online = Boolean(device?.online || hasRecentReading);
                     const deviceStatus = online ? 'Online' : device ? 'Offline' : 'Status unavailable';
                     const validStartDate = /^\d{4}-\d{2}-\d{2}$/.test(tank.rearingStartDate) && !Number.isNaN(Date.parse(`${tank.rearingStartDate}T00:00:00+08:00`));

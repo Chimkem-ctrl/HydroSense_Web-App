@@ -56,15 +56,12 @@ describe('API account review', () => {
     const result = await authService.signUp({
       firstName: 'Jane',
       lastName: 'Smith',
-      employeeId: 'EMP-123',
       phone: '+639175550100',
       email: 'jane@example.test',
       password: 'TestPass123',
       hatcheryId: 'camiguin-sagay',
       requestedRole: 'operator',
       address: { country: 'PH', province: '1001800000', city: '1001805000', barangay: '1001805001', street: 'Main Street' },
-      emergencyContactName: 'John Smith',
-      emergencyContactPhone: '+639175550101',
       confirmPassword: 'TestPass123',
       termsAccepted: true,
     });
@@ -75,6 +72,8 @@ describe('API account review', () => {
       redirectPath: '/verify-email',
     });
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ requestedRole: 'operator' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('employeeId');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('emergencyContactName');
   });
 
   it('resends signup verification emails through Supabase Auth', async () => {

@@ -18,6 +18,7 @@ export const TabBarVisibleContext = createContext(false);
 export const RedesignedContext = createContext(false);
 export const primaryButtonGradient = ['#1d4ed8', '#0369a1'] as const;
 const CardContext = createContext(false);
+const AppPageContext = createContext(false);
 // Android's default tint is 44% of intensity; 9 / 0.45 preserves a 20px blur with about 4% tint.
 const androidBlurIntensity = 9;
 const androidBlurReduction = 0.45;
@@ -33,10 +34,14 @@ const webAuthBlur = {
 };
 const needsSolidFallback = (reduceTransparency: boolean) => reduceTransparency || (Platform.OS === 'web' && (typeof CSS === 'undefined' || !(CSS.supports('backdrop-filter', 'blur(1px)') || CSS.supports('-webkit-backdrop-filter', 'blur(1px)'))));
 
-function glassBlur(blurTarget: RefObject<ComponentRef<typeof View> | null> | null, styles: ReturnType<typeof createStyles>, auth = false) {
+export function dashboardCardStyle(colors: Palette, mode: string, solid: boolean): ViewStyle {
+  return { padding: 16, borderColor: mode === 'dark' ? 'rgba(255,255,255,0.12)' : colors.border, backgroundColor: mode === 'dark' ? solid ? colors.card : 'rgba(18,32,64,0.8)' : solid ? colors.surface : colors.card };
+}
+
+function glassBlur(blurTarget: RefObject<ComponentRef<typeof View> | null> | null, styles: ReturnType<typeof createStyles>, auth = false, radius?: number) {
   return Platform.OS === 'web'
-    ? <View style={[StyleSheet.absoluteFill, styles.cardBlur, auth ? webAuthBlur : webCardBlur]} pointerEvents="none" />
-    : <BlurView blurTarget={blurTarget ?? undefined} blurMethod="dimezisBlurView" tint={auth ? 'dark' : Platform.OS === 'ios' ? 'systemUltraThinMaterial' : 'default'} intensity={auth ? 8 : Platform.OS === 'android' ? androidBlurIntensity : 25} blurReductionFactor={auth ? 1 : androidBlurReduction} style={[StyleSheet.absoluteFill, styles.cardBlur]} pointerEvents="none" />;
+    ? <View style={[StyleSheet.absoluteFill, styles.cardBlur, radius !== undefined && { borderRadius: radius }, auth ? webAuthBlur : webCardBlur]} pointerEvents="none" />
+    : <BlurView blurTarget={blurTarget ?? undefined} blurMethod="dimezisBlurView" tint={auth ? 'dark' : Platform.OS === 'ios' ? 'systemUltraThinMaterial' : 'default'} intensity={auth ? 8 : Platform.OS === 'android' ? androidBlurIntensity : 25} blurReductionFactor={auth ? 1 : androidBlurReduction} style={[StyleSheet.absoluteFill, styles.cardBlur, radius !== undefined && { borderRadius: radius }]} pointerEvents="none" />;
 }
 
 function scrollInputIntoView(scrollRef: RefObject<ComponentRef<typeof ScrollView> | null>, target: number) {
@@ -51,7 +56,7 @@ export function scrollFocusedInputIntoView(scrollRef: RefObject<ComponentRef<typ
   scrollInputIntoView(scrollRef, event.nativeEvent.target);
 }
 
-export function Page({ children, auth = false, redesigned = false, bottomPadding, maxWidth }: PropsWithChildren<{ auth?: boolean; redesigned?: boolean; bottomPadding?: number; maxWidth?: number }>) {
+export function Page({ children, auth = false, redesigned = false, bottomPadding, maxWidth, gap, hideScrollIndicator = false }: PropsWithChildren<{ auth?: boolean; redesigned?: boolean; bottomPadding?: number; maxWidth?: number; gap?: number; hideScrollIndicator?: boolean }>) {
   const { width, height } = useWindowDimensions();
   const { colors } = useTheme();
   const tabBarVisible = useContext(TabBarVisibleContext);
@@ -66,13 +71,13 @@ export function Page({ children, auth = false, redesigned = false, bottomPadding
   };
   const content = <KeyboardAvoidingView style={styles.background} behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} keyboardVerticalOffset={keyboardOffset}>
       <SafeAreaView style={styles.safe} edges={auth ? ['top', 'left', 'right', 'bottom'] : tabBarVisible ? ['left', 'right'] : ['left', 'right', 'bottom']}>
-        <ScrollView ref={scrollRef} style={styles.background} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.scroll, auth && styles.authScroll]}
+        <ScrollView ref={scrollRef} style={styles.background} showsVerticalScrollIndicator={auth && !hideScrollIndicator} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={[styles.scroll, auth && styles.authScroll]}
           onFocusCapture={(event) => { focusedInput.current = event.nativeEvent.target; scrollFocusedInputIntoView(scrollRef, event); }}
           onBlurCapture={(event) => { if (focusedInput.current === event.nativeEvent.target) focusedInput.current = null; }}
           onKeyboardDidShow={() => {
             requestAnimationFrame(() => { if (focusedInput.current !== null) scrollInputIntoView(scrollRef, focusedInput.current); });
           }}>
-          <View style={[styles.page, redesigned && { gap: uiScale.spacing[2] }, { paddingHorizontal: width >= 600 ? uiScale.spacing[6] : uiScale.spacing[4] }, bottomPadding !== undefined && { paddingBottom: bottomPadding }, auth && styles.authPage, maxWidth !== undefined && { maxWidth }]}>{children}</View>
+          <View style={[styles.page, !auth && { gap: uiScale.spacing[4] }, { paddingHorizontal: width >= 600 ? uiScale.spacing[6] : uiScale.spacing[4] }, bottomPadding !== undefined && { paddingBottom: bottomPadding }, gap !== undefined && { gap }, auth && styles.authPage, maxWidth !== undefined && { maxWidth }]}>{children}</View>
         </ScrollView>
       </SafeAreaView>
     </KeyboardAvoidingView>;
@@ -84,7 +89,7 @@ export function Page({ children, auth = false, redesigned = false, bottomPadding
       </BlurTargetView>
       <BlurTargetContext.Provider value={authBlurTarget}>{content}</BlurTargetContext.Provider>
     </View>
-    : <RedesignedContext.Provider value={redesigned}><View ref={pageRef} onLayout={measurePage} style={styles.background}>{content}</View></RedesignedContext.Provider>;
+    : <AppPageContext.Provider value><RedesignedContext.Provider value={redesigned}><View ref={pageRef} onLayout={measurePage} style={styles.background}>{content}</View></RedesignedContext.Provider></AppPageContext.Provider>;
 }
 
 export function Brand({ compact = false, showCaption = !compact, onLogoPress, logoExpanded, auth = false }: { compact?: boolean; showCaption?: boolean; onLogoPress?: () => void; logoExpanded?: boolean; auth?: boolean }) {
@@ -105,25 +110,52 @@ export function Brand({ compact = false, showCaption = !compact, onLogoPress, lo
 
 export function Title({ children, detail, centered = false, icon }: { children: string; detail?: string; centered?: boolean; icon?: ReactNode }) {
   const { colors } = useTheme();
+  const appPage = useContext(AppPageContext);
   const styles = createStyles(colors);
-  return <View style={[styles.heading, centered && styles.centered]}><View style={styles.titleRow}>{icon}<Text style={[styles.title, centered && styles.centerText]}>{children}</Text></View>{detail ? <Text style={[styles.muted, centered && styles.centerText]}>{detail}</Text> : null}</View>;
+  return <View style={[styles.heading, appPage && { gap: 4 }, centered && styles.centered]}><View style={styles.titleRow}>{icon}<Text style={[styles.title, appPage && { fontSize: 24, lineHeight: 30, fontWeight: '600' }, centered && styles.centerText]}>{children}</Text></View>{detail ? <Text style={[styles.muted, appPage && { fontSize: 14, lineHeight: 20 }, centered && styles.centerText]}>{detail}</Text> : null}</View>;
 }
 
-export function Card({ children, title, action, auth = false, toneColor, style }: { children: ReactNode; title?: string; action?: ReactNode; auth?: boolean; toneColor?: string; style?: StyleProp<ViewStyle> }) {
-  const { colors, reduceTransparency } = useTheme();
+export function Card({ children, title, action, auth = false, dashboard = false, toneColor, style, radius }: { children: ReactNode; title?: string; action?: ReactNode; auth?: boolean; dashboard?: boolean; toneColor?: string; style?: StyleProp<ViewStyle>; radius?: number }) {
+  const { colors, mode, reduceTransparency } = useTheme();
   const blurTarget = useContext(BlurTargetContext);
   const nested = useContext(CardContext);
   const redesigned = useContext(RedesignedContext);
+  const appPage = useContext(AppPageContext);
   const styles = createStyles(colors);
   const solidFallback = needsSolidFallback(reduceTransparency) || (Platform.OS === 'android' && !blurTarget && !nested);
+  const dashboardSurface = (appPage || dashboard) && !auth;
+  const cardRadius = radius ?? (dashboardSurface ? 16 : undefined);
   return <CardContext.Provider value>
-    <View style={[styles.card, redesigned && { borderColor: colors.border }, nested && styles.nestedCard, solidFallback && !nested && { backgroundColor: colors.surface }, auth && styles.authCard, auth && solidFallback && { backgroundColor: authColors.solidPanel }, toneColor && { borderColor: toneColor }, style]}>
-      {!nested && !solidFallback && glassBlur(blurTarget, styles, auth)}
-      {auth && !solidFallback && <LinearGradient colors={[authColors.panelTop, authColors.panel]} style={[StyleSheet.absoluteFill, styles.cardBlur]} pointerEvents="none" />}
-      {toneColor && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.cardBlur, { backgroundColor: `${toneColor}20` }]} />}
+    <View style={[styles.card, redesigned && { borderColor: colors.border }, nested && styles.nestedCard, solidFallback && !nested && { backgroundColor: colors.surface }, dashboardSurface && !nested && dashboardCardStyle(colors, mode, solidFallback), auth && styles.authCard, auth && solidFallback && { backgroundColor: authColors.solidPanel }, toneColor && { borderColor: toneColor }, cardRadius !== undefined && { borderRadius: cardRadius }, style]}>
+      {!nested && !solidFallback && glassBlur(blurTarget, styles, auth, cardRadius)}
+      {auth && !solidFallback && <LinearGradient colors={[authColors.panelTop, authColors.panel]} style={[StyleSheet.absoluteFill, styles.cardBlur, cardRadius !== undefined && { borderRadius: cardRadius }]} pointerEvents="none" />}
+      {toneColor && <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.cardBlur, cardRadius !== undefined && { borderRadius: cardRadius }, { backgroundColor: `${toneColor}20` }]} />}
       {(title || action) && <View style={styles.cardHeading}>{title ? <Text style={styles.cardTitle}>{title}</Text> : <View />}{action}</View>}{children}
     </View>
   </CardContext.Provider>;
+}
+
+export function CenteredModal({ children, visible, onRequestClose, backdropLabel, onBackdropPress, backdropDisabled = false }: PropsWithChildren<{ visible: boolean; onRequestClose: () => void; backdropLabel?: string; onBackdropPress?: () => void; backdropDisabled?: boolean }>) {
+  const { colors } = useTheme();
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const focusedInput = useRef<number | null>(null);
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onRequestClose}>
+    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined} style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 16, paddingTop: Math.max(16, insets.top + 8), paddingBottom: Math.max(16, insets.bottom + 8), backgroundColor: colors.overlay }}>
+      {onBackdropPress && <Pressable accessibilityRole="button" accessibilityLabel={backdropLabel} disabled={backdropDisabled} onPress={onBackdropPress} style={StyleSheet.absoluteFill} />}
+      <ScrollView ref={scrollRef} style={{ width: '100%', maxWidth: 520, maxHeight: Math.max(0, height - Math.max(16, insets.top + 8) - Math.max(16, insets.bottom + 8)), flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
+        onFocusCapture={(event) => { focusedInput.current = event.nativeEvent.target; scrollFocusedInputIntoView(scrollRef, event); }}
+        onBlurCapture={(event) => { if (focusedInput.current === event.nativeEvent.target) focusedInput.current = null; }}
+        onKeyboardDidShow={() => {
+          requestAnimationFrame(() => { if (focusedInput.current !== null) scrollInputIntoView(scrollRef, focusedInput.current); });
+        }}>
+        <BlurTargetContext.Provider value={null}>
+          <View style={{ backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: 16, gap: 16, boxShadow: '0px 8px 32px rgba(0,0,0,0.25)' }}>{children}</View>
+        </BlurTargetContext.Provider>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  </Modal>;
 }
 
 export function GlassDialog({ children, visible, onDismiss, solid = false }: { children: ComponentProps<typeof Dialog>['children']; visible: boolean; onDismiss: () => void; solid?: boolean }) {
@@ -209,9 +241,9 @@ export function CalendarFilterField({ label, value, onChangeText, placeholder, m
 
   return <View style={styles.filterField}>
     <Text style={styles.filterLabel}>{label}</Text>
-    <View style={{ minHeight: 36, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface }}>
+    <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface }}>
       <TextInput accessibilityLabel={label} style={[styles.filterInput, { flex: 1, borderWidth: 0, backgroundColor: 'transparent' }]} value={value} onChangeText={onChangeText} placeholder={placeholder ?? 'YYYY-MM-DD'} placeholderTextColor={colors.muted} autoCapitalize="none" />
-      <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${label.toLowerCase()}`} onPress={openCalendar} style={{ width: 36, minHeight: 36, alignItems: 'center', justifyContent: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${label.toLowerCase()}`} onPress={openCalendar} style={{ width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
         <CalendarDays size={18} color={colors.teal} />
       </Pressable>
     </View>
@@ -305,10 +337,12 @@ export function StateMessage({ message, loading, spacious = false }: { message: 
   return <View style={[styles.state, spacious && styles.spaciousState]}>{loading ? <ActivityIndicator color={colors.teal} /> : null}<Text style={[styles.muted, styles.centerText]}>{message}</Text></View>;
 }
 
-export function DataRow({ label, value, detail, valueColor }: { label: string; value: string; detail?: string; valueColor?: string }) {
-  const { colors } = useTheme();
+export function DataRow({ label, value, detail, valueColor, dashboard = false }: { label: string; value: string; detail?: string; valueColor?: string; dashboard?: boolean }) {
+  const { colors, mode } = useTheme();
+  const appPage = useContext(AppPageContext);
   const styles = createStyles(colors);
-  return <View style={styles.dataRow}><View style={{ flex: 1 }}><Text style={styles.dataLabel}>{label}</Text>{detail ? <Text style={styles.dataDetail}>{detail}</Text> : null}</View><Text style={[styles.dataValue, valueColor ? { color: valueColor } : null]}>{value}</Text></View>;
+  const styled = dashboard || appPage;
+  return <View style={[styles.dataRow, styled && { paddingVertical: 12, borderBottomColor: mode === 'dark' ? 'rgba(255,255,255,0.08)' : colors.border }]}><View style={[{ flex: 1 }, styled && { minWidth: 0 }]}><Text style={[styles.dataLabel, styled && { color: colors.muted, fontWeight: '500' }]}>{label}</Text>{detail ? <Text style={styles.dataDetail}>{detail}</Text> : null}</View><Text style={[styles.dataValue, styled && { fontSize: 14, fontWeight: '500' }, valueColor ? { color: valueColor } : null]}>{value}</Text></View>;
 }
 
 export const createFormStyles = (colors: Palette) => StyleSheet.create({
@@ -362,21 +396,21 @@ const createStyles = (colors: Palette) => StyleSheet.create({
   softActionButton: { borderColor: colors.teal, backgroundColor: colors.selected, shadowColor: colors.teal, shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.12, shadowRadius: 8, elevation: 1 },
   secondaryText: { color: colors.ink, fontWeight: '700', fontSize: 14, textAlign: 'center', flexShrink: 1 },
   filterField: { flex: 1, minWidth: 0, gap: uiScale.spacing[1] },
-  filterLabel: { color: colors.muted, fontSize: uiScale.type.caption, fontWeight: '600' },
-  filterInput: { minHeight: 36, minWidth: 0, borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, paddingHorizontal: 10, paddingVertical: uiScale.spacing[1], backgroundColor: colors.surface, color: colors.ink, fontSize: uiScale.type.caption + 2 },
-  compactFilterInput: { minHeight: 36, fontSize: uiScale.type.caption + 2 },
+  filterLabel: { color: colors.muted, fontSize: 13, fontWeight: '600' },
+  filterInput: { minHeight: 44, minWidth: 0, borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, paddingHorizontal: 10, paddingVertical: uiScale.spacing[1], backgroundColor: colors.surface, color: colors.ink, fontSize: uiScale.type.caption + 2 },
+  compactFilterInput: { minHeight: 44, fontSize: uiScale.type.caption + 2 },
   chip: { alignSelf: 'flex-start', flexShrink: 1, borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.pill, paddingHorizontal: uiScale.spacing[3], paddingVertical: uiScale.spacing[1], backgroundColor: colors.surface },
   selectableChip: { minHeight: 44, justifyContent: 'center' },
-  compactChip: { minHeight: 32, paddingHorizontal: uiScale.spacing[2] + uiScale.spacing[1] / 2 },
+  compactChip: { paddingHorizontal: uiScale.spacing[2] + uiScale.spacing[1] / 2 },
   chipSelected: { borderColor: colors.teal, backgroundColor: colors.selected },
   chipText: { color: colors.ink, fontSize: uiScale.type.caption, fontWeight: '600' },
   chipSelectedText: { color: colors.teal },
-  recordRow: { backgroundColor: colors.glassControl, borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.card, padding: uiScale.spacing[4], gap: uiScale.spacing[3] },
+  recordRow: { backgroundColor: colors.glassControl, borderWidth: 1, borderColor: colors.border, borderRadius: 16, padding: uiScale.spacing[4], gap: uiScale.spacing[3] },
   recordHeader: { flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[3] },
   recordIcon: { width: 40, height: 40, borderRadius: uiScale.radius.pill, backgroundColor: colors.selected, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
   recordMiddle: { flex: 1, minWidth: 0, gap: uiScale.spacing[1] },
   recordTitle: { color: colors.ink, fontWeight: '700' },
-  recordCaption: { color: colors.muted, fontSize: uiScale.type.caption },
+  recordCaption: { color: colors.muted, fontSize: 13 },
   recordRight: { minWidth: 96, maxWidth: '40%', alignItems: 'flex-end', gap: uiScale.spacing[1] },
   recordRightContent: { alignSelf: 'flex-end', maxWidth: '100%' },
   recordRightText: { textAlign: 'right', fontVariant: ['tabular-nums'] },

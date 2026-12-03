@@ -1,13 +1,13 @@
 import { useContext, useMemo, useRef, useState, useEffect } from 'react';
 import type { ComponentRef, ReactNode } from 'react';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { Alert, Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Dialog } from 'react-native-paper';
+import { Dialog, Portal } from 'react-native-paper';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, ClipboardList, CloudSun, Database, Droplets, Eye, FileDown, FileText, ListFilter, MapPin, Maximize2, MessageCircle, MoreHorizontal, Plus, Printer, Trash2, UserRound, Users, Waves, Wifi } from 'lucide-react-native';
+import { Activity, AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, ClipboardList, Clock3, CloudSun, Database, Droplets, Eye, FileDown, FileText, Info, ListFilter, MapPin, Maximize2, MessageCircle, MoreHorizontal, Plus, Printer, Trash2, UserRound, Users, Waves, Wifi } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { fromByteArray } from 'base64-js';
@@ -32,7 +32,6 @@ import {
   getManilaDateString,
   getParameterStatus,
   getReadingStatuses,
-  getRaisingDay,
   hatcheryId,
   isValidManilaDateRange,
   isValidMeasurement,
@@ -51,14 +50,14 @@ import {
   validateAcknowledgeNote,
   validateActivityLog,
 } from '@hydrosense/shared';
-import type { ActivityLog, ActivityLogKind, AlertItem, CalibrationLog, MeasuredParameter, Reading, ReportModel, ReportSection, Tank, Threshold, TrendParameter } from '@hydrosense/shared';
+import type { ActivityLog, ActivityLogKind, AlertItem, CalibrationLog, DeviceCommandType, MeasuredParameter, Reading, ReportModel, ReportSection, Tank, Threshold, TrendParameter } from '@hydrosense/shared';
 import type { MainTabParamList, RootStackParamList } from './navigation';
 import { api, getAccountProfile, getConfiguredThreshold, listConfiguredThresholds } from './services/client';
 import { canAccess } from './access';
 import { hatcheryLabel } from './management';
 import { HATCHERIES } from './services/auth';
 import { useSession, useTankSelection } from './state';
-import { Button, CalendarFilterField, Card, Chip, createFormStyles, DataRow, GlassDialog, Page, primaryButtonGradient, RecordMetrics, RecordRow, RedesignedContext, scrollFocusedInputIntoView, StateMessage, Title } from './components/ui';
+import { Button, CalendarFilterField, Card, CenteredModal, Chip, createFormStyles, DataRow, GlassDialog, Page, primaryButtonGradient, RecordMetrics, RecordRow, RedesignedContext, scrollFocusedInputIntoView, StateMessage, Title } from './components/ui';
 import { FilterDropdown } from './components/FilterDropdown';
 import { AlertFilters } from './components/AlertFilters';
 import { HatcheryPicker } from './components/HatcheryPicker';
@@ -72,6 +71,8 @@ import { TrendChart } from './components/TrendChart';
 import { TrendFilters } from './components/TrendFilters';
 import { ActivityLogActions } from './components/ActivityLogActions';
 import { ReportChoice } from './components/ReportChoice';
+import { MonitoringPeriodSheet } from './components/MonitoringPeriodSheet';
+import { formatMonitoringPeriod, monitoringPeriod, periodProgress } from './monitoringPeriod';
 
 type Props<T extends keyof MainTabParamList> = BottomTabScreenProps<MainTabParamList, T>;
 type RootProps<T extends keyof RootStackParamList> = NativeStackScreenProps<RootStackParamList, T>;
@@ -90,13 +91,18 @@ function Field({ label, value, onChangeText, placeholder, keyboardType = 'defaul
   return <View style={ui.formField}><Text style={ui.label}>{label}</Text><TextInput accessibilityLabel={label} style={[ui.input, redesigned && { backgroundColor: colors.glassControl }]} value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor={colors.muted} keyboardType={keyboardType} secureTextEntry={secureTextEntry} autoCapitalize={keyboardType === 'email-address' ? 'none' : 'sentences'} /></View>;
 }
 
-function TankPicker({ horizontal = false }: { horizontal?: boolean }) {
+function TankPicker({ horizontal = false, segmented = false }: { horizontal?: boolean; segmented?: boolean }) {
   const { colors } = useTheme();
   const { tanks, tankId, setTankId, isLoading, error, refetch } = useTankSelection();
   if (isLoading) return <StateMessage message="Loading tanks…" loading />;
   if (error) return <Card><StateMessage message={`Could not load tanks: ${error.message}`} /><Button label="Retry tank list" onPress={refetch} secondary /></Card>;
   if (tanks.length === 0) return <StateMessage message="No tanks are available for this account." />;
-  const chips = tanks.map((tank) => <Pressable accessibilityRole="button" accessibilityState={{ selected: tank.id === tankId }} key={tank.id} onPress={() => setTankId(tank.id)} style={{ minHeight: horizontal ? 34 : 48, height: horizontal ? 34 : undefined, alignItems: horizontal ? 'center' : undefined, justifyContent: 'center', borderRadius: horizontal ? uiScale.radius.control : uiScale.radius.pill, borderWidth: 1, borderColor: tank.id === tankId ? colors.teal : colors.border, paddingVertical: uiScale.spacing[1], paddingHorizontal: uiScale.spacing[3], backgroundColor: tank.id === tankId ? colors.selected : horizontal ? colors.glassControl : colors.surface }}><Text numberOfLines={1} style={{ color: tank.id === tankId ? colors.teal : colors.ink, fontWeight: '700', fontSize: horizontal ? uiScale.type.caption : uiScale.type.body }}>{horizontal && tank.name === tank.name.toLocaleUpperCase() ? tank.name.toLocaleLowerCase().replace(/\b\w/g, (letter) => letter.toLocaleUpperCase()) : tank.name}</Text></Pressable>);
+  if (segmented) return <ScrollView horizontal showsHorizontalScrollIndicator={false} accessibilityLabel="Select tank" style={{ flexGrow: 0 }} contentContainerStyle={{ flexGrow: 1, borderRadius: 12, backgroundColor: colors.glassControl }}>
+    {tanks.map((tank) => <Pressable key={tank.id} accessibilityRole="button" accessibilityState={{ selected: tank.id === tankId }} onPress={() => setTankId(tank.id)} style={{ flex: 1, minWidth: 88, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 9, paddingHorizontal: 8, backgroundColor: tank.id === tankId ? colors.selected : 'transparent' }}>
+      <Text style={{ color: tank.id === tankId ? colors.ink : colors.muted, fontWeight: '700', fontSize: 14, textAlign: 'center' }}>{tank.name}</Text>
+    </Pressable>)}
+  </ScrollView>;
+  const chips = tanks.map((tank) => <Pressable accessibilityRole="button" accessibilityState={{ selected: tank.id === tankId }} key={tank.id} onPress={() => setTankId(tank.id)} style={{ minHeight: horizontal ? 44 : 48, height: horizontal ? 44 : undefined, alignItems: horizontal ? 'center' : undefined, justifyContent: 'center', borderRadius: horizontal ? uiScale.radius.control : uiScale.radius.pill, borderWidth: 1, borderColor: tank.id === tankId ? colors.teal : colors.border, paddingVertical: uiScale.spacing[1], paddingHorizontal: uiScale.spacing[3], backgroundColor: tank.id === tankId ? colors.selected : horizontal ? colors.glassControl : colors.surface }}><Text numberOfLines={1} style={{ color: tank.id === tankId ? colors.teal : colors.ink, fontWeight: '700', fontSize: horizontal ? uiScale.type.caption : uiScale.type.body }}>{horizontal && tank.name === tank.name.toLocaleUpperCase() ? tank.name.toLocaleLowerCase().replace(/\b\w/g, (letter) => letter.toLocaleUpperCase()) : tank.name}</Text></Pressable>);
   return horizontal
     ? <ScrollView horizontal showsHorizontalScrollIndicator accessibilityLabel="Select tank" contentContainerStyle={{ gap: uiScale.spacing[2], alignItems: 'stretch' }}>{chips}</ScrollView>
     : <View accessibilityLabel="Select tank" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>{chips}</View>;
@@ -125,6 +131,12 @@ const createLogScreenStyles = (colors: Palette) => StyleSheet.create({
   modalButton: { flex: 1, minWidth: 0, height: 44, alignItems: 'center', justifyContent: 'center', paddingHorizontal: uiScale.spacing[2], borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, overflow: 'hidden' },
 });
 
+function StatusPill({ color, icon, label }: { color: string; icon: ReactNode; label: string }) {
+  return <View style={{ minHeight: 28, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderColor: color, borderWidth: 1, borderRadius: uiScale.radius.pill, paddingHorizontal: 8 }}>
+    {icon}<Text style={{ color, fontSize: 13, fontWeight: '700' }}>{label}</Text>
+  </View>;
+}
+
 function ReadingCard({ parameter, reading, threshold, stale }: { parameter: MeasuredParameter; reading: Reading; threshold: Threshold; stale: boolean }) {
   const { colors } = useTheme();
   const value = parameter === 'do' ? reading.doMgL : reading[parameter];
@@ -137,26 +149,31 @@ function ReadingCard({ parameter, reading, threshold, stale }: { parameter: Meas
   const safe = min !== undefined && max !== undefined ? `${min}–${max} ${unit}` : min !== undefined ? `≥${min} ${unit}` : max !== undefined ? `≤${max} ${unit}` : 'Not configured';
   const valid = isValidMeasurement(parameter, value);
   const gauge = valid && configuredThreshold ? safeRangeGauge(value, configuredThreshold) : null;
+  const scaleNote = gauge ? `Display scale ${Number(gauge.scaleMin.toPrecision(12))}–${Number(gauge.scaleMax.toPrecision(12))} ${unit}${value < gauge.scaleMin || value > gauge.scaleMax ? ' · marker at scale edge' : ''}` : '';
   const statusColor = stale ? colors.muted : !valid ? colors.warning : status.level === 'normal' ? colors.normal : status.level === 'warning' ? colors.warning : colors.critical;
   const StatusIcon = stale || !valid ? AlertTriangle : status.level === 'normal' ? CheckCircle2 : status.level === 'warning' ? AlertTriangle : AlertCircle;
   const statusLabel = !valid ? 'Check probe' : stale ? 'Offline' : status.label;
-  return <Card toneColor={stale ? undefined : statusColor}>
+  return <Card>
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: uiScale.spacing[2] }}>
       <Text style={{ color: colors.muted, fontSize: 14, fontWeight: '700', flexShrink: 1 }}>{label}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, borderColor: statusColor, borderWidth: 1, borderRadius: uiScale.radius.pill, paddingHorizontal: uiScale.spacing[2], paddingVertical: uiScale.spacing[1] }}>
-        <StatusIcon size={16} color={statusColor} />
-        <Text style={{ color: statusColor, fontSize: uiScale.type.caption, fontWeight: '700' }}>{statusLabel}</Text>
-      </View>
+      <StatusPill color={statusColor} icon={<StatusIcon size={14} color={statusColor} />} label={statusLabel} />
     </View>
-    <Text style={{ color: stale ? colors.muted : colors.ink, fontSize: 38, fontWeight: '400', fontVariant: ['tabular-nums'] }}>{valid ? formatParameter(parameter, value) : `— ${unit}`}</Text>
-    {gauge && <RangeBar gauge={gauge} min={min} max={max} accessibilityLabel={`${label}, ${formatParameter(parameter, value)}. Safe ${safe}. ${statusLabel}.`} />}
-    <Text style={{ color: colors.muted, lineHeight: 20 }}>{!valid ? 'Invalid reading excluded' : stale ? 'Last reading; status unavailable' : status.distance}{'\n'}Safe {safe}</Text>
+    <Text style={{ color: stale ? colors.muted : colors.ink, fontSize: 34, fontWeight: '400', fontVariant: ['tabular-nums'] }}>{valid ? formatParameter(parameter, value) : `— ${unit}`}</Text>
+    {gauge && <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <View style={{ flex: 1, minWidth: 0 }}><RangeBar gauge={gauge} min={min} max={max} markerColor={statusColor} accessibilityLabel={`${label}, ${formatParameter(parameter, value)}. Safe ${safe}. ${statusLabel}.`} /></View>
+      <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${scaleNote}`} onPress={() => Alert.alert('Range scale', scaleNote)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Info size={16} color={colors.muted} /></Pressable>
+    </View>}
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+      <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18, flexShrink: 1 }}>{!valid ? 'Invalid reading excluded' : stale ? 'Last reading; status unavailable' : status.distance.replace('minimum', 'min').replace('maximum', 'max')}</Text>
+      <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 18, flexShrink: 1, textAlign: 'right' }}>Safe {safe}</Text>
+    </View>
   </Card>;
 }
 
-function SeverityBadge({ severity }: { severity: AlertItem['severity'] }) {
+function SeverityBadge({ severity, dashboard = false }: { severity: AlertItem['severity']; dashboard?: boolean }) {
   const { colors } = useTheme();
   const color = severity === 'critical' ? colors.critical : colors.warning;
+  if (dashboard) return <StatusPill color={color} icon={severity === 'critical' ? <AlertCircle size={14} color={color} /> : <AlertTriangle size={14} color={color} />} label={severity === 'critical' ? 'Critical' : 'Warning'} />;
   return <View style={{ alignSelf: 'flex-start', borderWidth: 1, borderColor: color, borderRadius: uiScale.radius.pill, paddingHorizontal: uiScale.spacing[2], paddingVertical: uiScale.spacing[1] }}><Text style={{ color, fontSize: uiScale.type.caption, fontWeight: '700' }}>{severity === 'critical' ? 'Critical' : 'Warning'}</Text></View>;
 }
 
@@ -178,6 +195,7 @@ export function HomeScreen({ navigation }: Props<'Home'>) {
   const alerts = useQuery({ queryKey: ['alerts', tankId], queryFn: () => api.listAlerts(tankId), enabled: Boolean(tankId) });
   const tank = tanks.find((item) => item.id === tankId);
   const statuses = reading && thresholds.data ? getReadingStatuses(reading, thresholds.data) : null;
+  const overallLevel = statuses && Object.values(statuses).some((status) => status.level === 'critical') ? 'critical' : statuses && Object.values(statuses).some((status) => status.level === 'warning') ? 'warning' : 'normal';
   const device = devices.data?.find((item) => item.deviceId === tank?.deviceId);
   const freshness = reading ? readingFreshness(reading.timestamp, networkConnected === false ? false : device?.online, now) : null;
   const invalidReading = reading && (['temperature', 'do', 'ph'] as const).some((parameter) => !isValidMeasurement(parameter, parameterValue(reading, parameter)));
@@ -186,49 +204,82 @@ export function HomeScreen({ navigation }: Props<'Home'>) {
   const wifiSignal = signal === null ? 'Unavailable' : `${signal} dBm`;
   const lastReport = device?.lastSeen && Number.isFinite(Date.parse(device.lastSeen)) ? `${formatManilaDateTime(device.lastSeen)} PHT` : 'Unavailable';
   const pendingSync = device && hasReportedField(device, 'pendingSyncCount') && Number.isFinite(device.pendingSyncCount) ? `${device.pendingSyncCount}` : device?.storageAvailable === false ? 'SD unavailable' : 'Unavailable';
-  return <Page>
-    <View style={{ gap: uiScale.spacing[1] }}><Text style={{ color: colors.muted, fontSize: uiScale.type.caption, fontWeight: '700', letterSpacing: 1 }}>WATER QUALITY MONITORING</Text><Text style={{ color: colors.ink, fontSize: uiScale.type.title, fontWeight: '500' }}>Welcome, {user?.name}.</Text></View>
-    <Title icon={<Activity size={23} color={colors.teal} />} detail={tank ? hatcheryLabel(tank.site) : 'Live water-quality status'} >Live Monitor</Title>
-    <TankPicker />
-    {reading && (freshness?.stale || invalidReading) && <View accessibilityLiveRegion="polite" style={{ backgroundColor: colors.glassControl, borderColor: colors.warning, borderWidth: 1, borderRadius: uiScale.radius.control, padding: uiScale.spacing[3], gap: uiScale.spacing[1] }}>
-      <Text style={{ color: colors.warning, fontWeight: '700' }}>{freshness?.stale ? 'Reading status unavailable while offline' : 'Check probe: invalid sensor reading'}</Text>
-      <Text style={{ color: colors.ink }}>{freshness?.stale ? `Last reading ${readingAge(freshness.ageMs)}.` : 'Invalid readings are excluded from analysis.'}</Text>
-    </View>}
+  return <View style={{ flex: 1 }}>
+    <SafeAreaView edges={['left', 'right']} style={{ paddingHorizontal: width >= 600 ? 32 : 16, paddingTop: 8 }}><TankPicker segmented /></SafeAreaView>
+    <Page gap={24} bottomPadding={24} hideScrollIndicator>
+    <View style={{ gap: 4 }}>
+      <Text style={{ color: colors.muted, fontSize: 17, fontWeight: '500' }}>Welcome, {user?.name}.</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Activity size={23} color={colors.teal} /><Text style={{ color: colors.ink, fontSize: 24, fontWeight: '600', flexShrink: 1 }}>Live Monitor</Text></View>
+      <Text style={{ color: colors.muted, fontSize: 14 }}>{tank ? hatcheryLabel(tank.site) : 'Live water-quality status'}</Text>
+      {reading && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Clock3 size={15} color={colors.muted} /><Text style={{ color: colors.muted, fontSize: 13 }}>{Number.isFinite(Date.parse(reading.timestamp)) ? `Last reading ${formatManilaDateTime(reading.timestamp)} PHT` : 'Last reading unavailable'}</Text></View>}
+    </View>
+    {reading && tank && (freshness?.stale || invalidReading || statuses) && <View accessibilityLiveRegion="polite"><Card style={{ gap: 12 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+        {!freshness?.stale && !invalidReading && overallLevel === 'normal' ? <CheckCircle2 size={20} color={colors.normal} /> : <AlertTriangle size={20} color={overallLevel === 'critical' && !freshness?.stale && !invalidReading ? colors.critical : colors.warning} />}
+        <View style={{ flex: 1, gap: 4 }}>
+          <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '700' }}>{freshness?.stale ? 'Reading status unavailable while offline' : invalidReading ? 'Check probe: invalid sensor reading' : `${tank.name} ${overallLevel === 'normal' ? 'readings are within the configured ranges' : 'has readings that need attention'}`}</Text>
+          <Text style={{ color: colors.muted, fontSize: 13 }}>{freshness?.stale ? `Last reading ${readingAge(freshness.ageMs)}.` : invalidReading ? 'Invalid readings are excluded from analysis.' : overallLevel === 'normal' ? 'Temperature, dissolved oxygen and pH are normal.' : 'Review the measured readings and their status below.'}</Text>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Activity')} style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 8 }}><Text style={{ color: colors.ink, fontSize: 14, fontWeight: '600' }}>Activity Logs</Text></Pressable>
+        <Pressable accessibilityRole="button" onPress={() => navigation.navigate('Trends')} style={{ flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.teal, borderRadius: 12, paddingHorizontal: 8 }}><Text style={{ color: colors.ink, fontSize: 14, fontWeight: '600' }}>View trends</Text></Pressable>
+      </View>
+    </Card></View>}
     {tanksLoading || (Boolean(tankId) && isLoading) || (Boolean(tankId) && thresholds.isLoading) ? <StateMessage message="Loading latest readings and thresholds…" loading /> : tanksError ? null : !tankId ? null : isError || thresholds.isError ? <Card><StateMessage message={`Could not load readings or thresholds: ${(readingError ?? thresholds.error)?.message ?? 'Check your connection.'}`} /><Button label="Retry" onPress={() => { void refetch(); void thresholds.refetch(); }} secondary /></Card> : reading && statuses && thresholds.data ? <>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[3] }}>
-        {(['temperature', 'do', 'ph'] as const).map((parameter) => <View key={parameter} style={{ width: width >= 950 ? '32%' : width >= 600 ? '48%' : '100%' }}><ReadingCard parameter={parameter} reading={reading} threshold={getConfiguredThreshold(thresholds.data, parameter)} stale={freshness?.stale ?? false} /></View>)}
+      <View style={{ gap: 16 }}>
+        <View style={{ gap: 4 }}><Text style={{ color: colors.ink, fontSize: 18, fontWeight: '700' }}>Current Water Quality</Text><Text style={{ color: colors.muted, fontSize: 13 }}>Latest measured readings for the selected tank</Text></View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+          {(['temperature', 'do', 'ph'] as const).map((parameter) => <View key={parameter} style={{ width: width >= 950 ? '32%' : width >= 600 ? '48%' : '100%' }}><ReadingCard parameter={parameter} reading={reading} threshold={getConfiguredThreshold(thresholds.data, parameter)} stale={freshness?.stale ?? false} /></View>)}
+        </View>
       </View>
     </> : <StateMessage message="No reading is available for this tank." />}
     {Boolean(tankId) && !tanksError && <>
       <Card title="Device Connection">
+        <Text style={{ color: colors.muted, fontSize: 13 }}>{tank?.deviceId || 'Device ID unavailable'}</Text>
         {devices.isLoading ? <StateMessage message="Loading device status…" loading /> : devices.isError ? <><StateMessage message={`Could not load device status: ${devices.error.message}`} /><Button label="Retry" secondary onPress={() => void devices.refetch()} /></> : <>
-          <DataRow label="Connection" value={typeof device?.online === 'boolean' ? device.online ? 'Online' : 'Offline' : 'Unavailable'} />
-          <DataRow label="Wi-Fi" value={wifiSignal} />
-          <DataRow label="Last report" value={lastReport} />
-          <DataRow label="Pending sync" value={pendingSync} />
+          <DataRow dashboard label="Connection" value={typeof device?.online === 'boolean' ? device.online ? 'Online' : 'Offline' : 'Unavailable'} valueColor={device?.online ? colors.normal : undefined} />
+          <DataRow dashboard label="Wi-Fi" value={wifiSignal} />
+          <DataRow dashboard label="Last report" value={lastReport} />
+          <DataRow dashboard label="Pending sync" value={pendingSync} valueColor={pendingSync === 'SD unavailable' ? colors.warning : undefined} />
         </>}
       </Card>
-      <Card title="Recent Alerts" action={<Pressable accessibilityRole="link" accessibilityLabel="View all alerts" onPress={() => navigation.navigate('Alerts')} style={{ minHeight: 44, justifyContent: 'center' }}><Text style={{ color: colors.teal, fontWeight: '700' }}>View all</Text></Pressable>}>
-        {alerts.isLoading ? <StateMessage message="Loading recent alerts…" loading /> : alerts.isError ? <><StateMessage message={`Could not load alerts: ${alerts.error.message}`} /><Button label="Retry" secondary onPress={() => void alerts.refetch()} /></> : recentAlerts.length === 0 ? <StateMessage message="No alerts are recorded for this tank." /> : recentAlerts.map((alert) => <View key={alert.id} style={{ minWidth: 0, borderBottomWidth: 1, borderColor: colors.border, paddingVertical: uiScale.spacing[2], gap: uiScale.spacing[1] }}>
-          <SeverityBadge severity={alert.severity} />
-          <Text style={{ color: colors.ink }}>{formatMeasuredParameterLabel(alert.parameter)} · {alert.value} · {alert.threshold}</Text>
-          <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{Number.isFinite(Date.parse(alert.createdAt)) ? `${formatManilaDateTime(alert.createdAt)} PHT` : 'Unavailable time'}</Text>
+      <Card title="Recent Alerts" action={<Pressable accessibilityRole="link" accessibilityLabel="View all alerts" onPress={() => navigation.navigate('Alerts')} style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}><Text style={{ color: colors.teal, fontWeight: '700' }}>View all</Text></Pressable>}>
+        <Text style={{ color: colors.muted, fontSize: 13 }}>Latest events for the selected tank</Text>
+        {alerts.isLoading ? <StateMessage message="Loading recent alerts…" loading /> : alerts.isError ? <><StateMessage message={`Could not load alerts: ${alerts.error.message}`} /><Button label="Retry" secondary onPress={() => void alerts.refetch()} /></> : recentAlerts.length === 0 ? <StateMessage message="No alerts are recorded for this tank." /> : recentAlerts.map((alert) => <View key={alert.id} style={{ minWidth: 0, flexDirection: 'row', alignItems: 'center', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: uiScale.spacing[2], gap: uiScale.spacing[2] }}>
+          <View style={{ flex: 1, minWidth: 0, gap: uiScale.spacing[1] }}>
+            <Text style={{ color: colors.ink, fontSize: 15, fontWeight: '600' }}>{formatMeasuredParameterLabel(alert.parameter)} · {alert.value} · <Text style={{ color: colors.muted, fontSize: 13, fontWeight: '400' }}>{alert.threshold}</Text></Text>
+            <Text style={{ color: colors.muted, fontSize: 13 }}>{Number.isFinite(Date.parse(alert.createdAt)) ? `${formatManilaDateTime(alert.createdAt)} PHT` : 'Unavailable time'}</Text>
+          </View>
+          <SeverityBadge severity={alert.severity} dashboard />
         </View>)}
       </Card>
     </>}
-  </Page>;
+    </Page>
+  </View>;
 }
 
-function TankSummaryCard({ tank, hardwareName, onOpen, onRemove, removeDisabled = false }: { tank: { id: string; name: string; deviceId: string; rearingStartDate: string }; hardwareName?: string; onOpen: () => void; onRemove?: () => void; removeDisabled?: boolean }) {
-  const { colors } = useTheme();
+function TankSummaryCard({ tank, hardwareName, onOpen, onEditPeriod, onRemove, removeDisabled = false }: { tank: Tank; hardwareName?: string; onOpen: () => void; onEditPeriod?: () => void; onRemove?: () => void; removeDisabled?: boolean }) {
+  const { colors, reduceMotion } = useTheme();
   const reading = useQuery({ queryKey: ['latest-reading', tank.id], queryFn: () => api.getLatestReading(tank.id) });
   const statuses = useQuery({ queryKey: ['device-statuses'], queryFn: () => api.listDeviceStatuses() });
   const device = statuses.data?.find((item) => item.deviceId === tank.deviceId);
-  const day = getRaisingDay(tank.rearingStartDate);
+  const period = monitoringPeriod(tank);
+  const { day, total } = period ? periodProgress(period.start, period.end) : { day: 0, total: 0 };
+  const progress = useRef(new Animated.Value(total ? day / total : 0)).current;
+  useEffect(() => {
+    const animation = Animated.timing(progress, { toValue: total ? day / total : 0, duration: reduceMotion ? 0 : 250, useNativeDriver: false });
+    animation.start();
+    return () => animation.stop();
+  }, [day, total, progress, reduceMotion]);
   const freshness = reading.data ? readingFreshness(reading.data.timestamp, device?.online) : null;
   return <Card title={tank.name} action={!statuses.isLoading && !statuses.isError ? <Text style={{ color: device ? device.online ? colors.normal : colors.critical : colors.muted, fontWeight: '700' }}>{device ? device.online ? 'Online' : 'Offline' : 'No device status'}</Text> : undefined}>
-    <Text style={{ color: colors.muted }}>{hardwareName ?? tank.deviceId} · Rearing day {day} of 21</Text>
-    <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: 21, now: day }} style={{ height: 6, backgroundColor: colors.border, borderRadius: 3 }}><View style={{ width: `${day / 21 * 100}%`, height: 6, backgroundColor: colors.teal, borderRadius: 3 }} /></View>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <Text style={{ color: colors.muted, fontSize: 14, flex: 1 }}>{hardwareName ?? tank.deviceId} · {period ? `Rearing day ${day} of ${total}` : 'Monitoring period unavailable'}</Text>
+      {onEditPeriod && <Pressable accessibilityRole="button" accessibilityLabel={`Edit monitoring period for ${tank.name}`} onPress={onEditPeriod} style={{ width: 44, height: 44, justifyContent: 'center', alignItems: 'center' }}><CalendarDays size={20} color={colors.teal} /></Pressable>}
+    </View>
+    <View accessibilityRole="progressbar" accessibilityValue={{ min: 0, max: total || 1, now: day }} style={{ height: 6, backgroundColor: colors.border, borderRadius: 3 }}><Animated.View style={{ width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }), height: 6, backgroundColor: colors.teal, borderRadius: 3 }} /></View>
+    {period && <Text style={{ color: colors.muted, fontSize: 14 }}>{formatMonitoringPeriod(period.start, period.end)}</Text>}
     {statuses.isLoading ? <StateMessage message="Loading connection…" loading /> : statuses.isError ? <StateMessage message={`Could not load connection: ${statuses.error.message}`} /> : null}
     {reading.isLoading ? <StateMessage message="Loading readings…" loading /> : reading.isError ? <StateMessage message={`Could not load readings: ${reading.error.message}`} /> : reading.data ? <Text style={{ color: colors.ink }}>{(['temperature', 'do', 'ph'] as const).map((parameter) => {
       const value = parameter === 'do' ? reading.data!.doMgL : reading.data![parameter];
@@ -258,6 +309,13 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
   const [hardwareOpen, setHardwareOpen] = useState(false);
   const [newHardwareName, setNewHardwareName] = useState('');
   const [newHardwareId, setNewHardwareId] = useState('');
+  const [periodTank, setPeriodTank] = useState<Tank | null>(null);
+  const [periodUpdated, setPeriodUpdated] = useState(false);
+  useEffect(() => {
+    if (!periodUpdated) return;
+    const timer = setTimeout(() => setPeriodUpdated(false), 3000);
+    return () => clearTimeout(timer);
+  }, [periodUpdated]);
   const hardware = useQuery({
     queryKey: ['hardware-inventory'],
     queryFn: () => api.listHardwareDevices(),
@@ -320,6 +378,15 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
       await queryClient.invalidateQueries({ queryKey: ['hardware-inventory'] });
     },
   });
+  const updatePeriod = useMutation({
+    mutationFn: ({ tankId, start, end }: { tankId: string; start: string; end: string }) => api.updateMonitoringPeriod(tankId, start, end),
+    onSuccess: async (updated) => {
+      queryClient.setQueryData<Tank[]>(['tanks', user?.id], (current) => current?.map((tank) => tank.id === updated.id ? { ...tank, monitoringStartDate: updated.monitoringStartDate, monitoringEndDate: updated.monitoringEndDate } : tank));
+      setPeriodTank(null);
+      setPeriodUpdated(true);
+      await queryClient.invalidateQueries({ queryKey: ['tanks'] });
+    },
+  });
   const availableHardware = (hardware.data ?? []).filter((item) => item.available);
   function confirmRemove(tank: { id: string; name: string }) {
     setTankToRemove(tank);
@@ -328,10 +395,10 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
     <Title icon={<Waves size={23} color={colors.teal} />} detail="Select a tank to view its live readings">Tanks</Title>
     {canRegisterTank && <Button label="Register tank" icon={<Plus size={18} color="white" />} onPress={() => { register.reset(); setFormOpen(true); }} />}
     {remove.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>Could not remove tank: {remove.error.message}</Text>}
-    {isLoading ? <StateMessage message="Loading tanks…" loading /> : error ? <Card><StateMessage message={`Could not load tanks: ${error.message}`} /><Button label="Retry" secondary onPress={refetch} /></Card> : tanks.length ? tanks.map((tank) => <TankSummaryCard key={tank.id} tank={tank} hardwareName={hardware.data?.find((device) => device.deviceId === tank.deviceId)?.name} onOpen={() => { setTankId(tank.id); navigation.navigate('Home'); }} onRemove={can(user?.role, 'removeTank') ? () => confirmRemove(tank) : undefined} removeDisabled={allTanks.length <= 1} />) : <StateMessage message="No tanks are available." />}
-    <Modal visible={formOpen && canRegisterTank} animationType="slide" onRequestClose={() => setFormOpen(false)}>
-      <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1, backgroundColor: colors.canvas }}>
-        <Page>
+    {periodUpdated && <Portal><View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, bottom: 96, alignItems: 'center' }}><Text accessibilityLiveRegion="polite" style={{ textAlign: 'center', overflow: 'hidden', color: colors.ink, backgroundColor: colors.surface, borderRadius: uiScale.radius.card, padding: 16, fontSize: 14 }}>Monitoring period updated</Text></View></Portal>}
+    {isLoading ? <StateMessage message="Loading tanks…" loading /> : error ? <Card><StateMessage message={`Could not load tanks: ${error.message}`} /><Button label="Retry" secondary onPress={refetch} /></Card> : tanks.length ? tanks.map((tank) => <TankSummaryCard key={tank.id} tank={tank} hardwareName={hardware.data?.find((device) => device.deviceId === tank.deviceId)?.name} onOpen={() => { setTankId(tank.id); navigation.navigate('Home'); }} onEditPeriod={user && ['admin', 'manager', 'operator'].includes(user.role) ? () => { updatePeriod.reset(); setPeriodTank(tank); } : undefined} onRemove={can(user?.role, 'removeTank') ? () => confirmRemove(tank) : undefined} removeDisabled={allTanks.length <= 1} />) : <StateMessage message="No tanks are available." />}
+    {periodTank && <MonitoringPeriodSheet tank={periodTank} pending={updatePeriod.isPending} error={updatePeriod.isError ? updatePeriod.error.message : null} onCancel={() => setPeriodTank(null)} onApply={(start, end) => updatePeriod.mutate({ tankId: periodTank.id, start, end })} />}
+    <CenteredModal visible={formOpen && canRegisterTank} onRequestClose={() => setFormOpen(false)}>
           <Title icon={<Waves size={23} color={colors.teal} />} detail="Link monitoring hardware to a tank">Register Tank</Title>
           <Field label="Tank name" value={name} onChangeText={setName} />
             {user?.role === 'manager' ? profile.isLoading ? <StateMessage message="Loading assigned hatchery…" loading /> : profile.isError ? <><StateMessage message={`Could not load assigned hatchery: ${profile.error.message}`} /><Button label="Retry hatchery" secondary onPress={() => void profile.refetch()} /></> : <DataRow label="Hatchery" value={hatcheryLabel(profile.data?.site)} /> : <View style={{ flexDirection: 'row' }}><FilterDropdown label="Hatchery location" summary={site || 'Select a location'} icon={<MapPin size={14} color={colors.teal} />} options={HATCHERIES.map((item) => ({ value: item.name, label: item.name }))} value={site} expanded={siteOpen} onToggle={() => setSiteOpen((open) => !open)} onChange={(value) => { setSite(value); setSiteOpen(false); }} /></View>}
@@ -349,9 +416,7 @@ export function TanksScreen({ navigation }: Props<'Tanks'>) {
           {register.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>{register.error.message}</Text>}
           <Button label={register.isPending ? 'Registering…' : 'Register tank'} disabled={register.isPending || hardware.isLoading || hardware.isError || (user?.role === 'manager' && (profile.isLoading || profile.isError))} onPress={() => register.mutate()} />
           <Button label="Cancel" secondary onPress={() => setFormOpen(false)} disabled={register.isPending} />
-        </Page>
-      </SafeAreaView>
-    </Modal>
+    </CenteredModal>
     <GlassDialog solid visible={Boolean(tankToRemove)} onDismiss={() => { if (!remove.isPending) setTankToRemove(null); }}>
       <Dialog.Title style={{ marginTop: 24, color: colors.ink }}>Remove Tank?</Dialog.Title>
       <Dialog.Content><Text style={{ color: colors.ink, fontSize: 15, lineHeight: 22 }}>Are you sure you want to remove {tankToRemove?.name}? This cannot be undone.</Text></Dialog.Content>
@@ -378,7 +443,6 @@ export function MoreScreen({ navigation }: Props<'More'>) {
       { label: 'Historical Logs', icon: Database, open: () => navigation.navigate('History') },
       { label: 'Reports', icon: FileText, open: () => navigation.navigate('Reports') },
       { label: 'Activity Logs', icon: Activity, open: () => navigation.navigate('Activity') },
-      ...(can(user?.role, 'validation') ? [{ label: 'Validation', icon: ClipboardList, open: () => navigation.navigate('Review') }] : []),
     ] },
     { title: 'Account', items: [
       ...(canAccess(user?.role ?? null, 'users') ? [{ label: 'Users & Roles', icon: Users, open: () => navigation.navigate('Users') }] : []),
@@ -426,7 +490,7 @@ export function AlertsScreen({ navigation }: Props<'Alerts'>) {
     .filter((alert) => statusFilter === 'all' || alert.status === statusFilter)
     .filter((alert) => severityFilter === 'all' || alert.severity === severityFilter)
     .filter((alert) => parameterFilter === null || alertParameterKey(alert.parameter) === parameterFilter)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   const pageCount = Math.max(1, Math.ceil(rows.length / 5));
   const currentPage = Math.min(page, pageCount);
   const firstPage = Math.max(1, Math.min(currentPage - 1, pageCount - 2));
@@ -623,7 +687,7 @@ export function TrendsScreen() {
   const selectedStats = stats.find((item) => item.parameter === expanded);
   const latest = expanded ? [...rows].reverse().find((row) => isValidMeasurement(expanded, parameterValue(row, expanded))) : undefined;
   const latestRows = parameters.map((parameter) => [...rows].reverse().find((row) => isValidMeasurement(parameter.key, parameterValue(row, parameter.key))));
-  const metricGrid = (items: Array<[string, string]>) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: uiScale.spacing[3], rowGap: uiScale.spacing[3] }}>{items.map(([label, value]) => <View key={label} style={{ width: '50%', minWidth: 0, gap: uiScale.spacing[1] }}><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{label}</Text><Text style={{ color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Text></View>)}</View>;
+  const metricGrid = (items: Array<[string, string]>) => <View style={{ flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: 1, borderTopColor: colors.border, paddingTop: uiScale.spacing[3], rowGap: uiScale.spacing[3] }}>{items.map(([label, value]) => <View key={label} style={{ width: '50%', minWidth: 0, gap: uiScale.spacing[1] }}><Text style={{ color: colors.muted, fontSize: 13 }}>{label}</Text><Text style={{ color: colors.ink, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{value}</Text></View>)}</View>;
   async function shareTrends(parameter: TrendParameter) {
     setChooseTrendExport(false);
     setExporting(true);
@@ -639,7 +703,7 @@ export function TrendsScreen() {
   const exportDisabled = exporting || !validRange || readings.isLoading || readings.isError || !rows.length || Boolean(readings.data?.truncated);
   return <Page>
     <Title icon={<Activity size={23} color={colors.teal} />} detail={selectedTank ? `Showing trends for ${hatcheryLabel(selectedTank.site)} · ${selectedTank.name}.` : 'Select a location and tank to view trends.'}>Trends</Title>
-    <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => setChooseTrendExport(true)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
+    <TrendFilters tanks={tankOptions} tankId={tankId ?? ''} onTankChange={setTankId} days={days} onDaysChange={setDays} from={customFrom} to={customTo} onFromChange={setCustomFrom} onToChange={setCustomTo} today={today} action={user && can(user.role, 'exportReports') ? <Pressable accessibilityRole="button" accessibilityLabel="Export CSV" accessibilityState={{ disabled: exportDisabled }} disabled={exportDisabled} onPress={() => setChooseTrendExport(true)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: exportDisabled ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : undefined} />
     <GlassDialog solid visible={chooseTrendExport} onDismiss={() => setChooseTrendExport(false)}>
       <Dialog.Title style={{ color: colors.ink }}>Choose trend parameter</Dialog.Title>
       <Dialog.Content>
@@ -651,37 +715,37 @@ export function TrendsScreen() {
     </GlassDialog>
     {!validRange ? <StateMessage message="Enter valid dates in YYYY-MM-DD format, from no later than to, and not after today (PHT)." /> : tanksLoading || (Boolean(tankId) && (readings.isLoading || alerts.isLoading)) || thresholds.isLoading ? <StateMessage message="Loading trend data…" loading /> : tanksError ? <Card><StateMessage message={`Could not load tanks: ${tanksError.message}`} /><Button label="Retry" secondary onPress={refetchTanks} /></Card> : !tankId ? <StateMessage message="No tanks are available for the selected hatchery." /> : readings.isError || thresholds.isError || alerts.isError ? <Card><StateMessage message={`Could not load trends: ${(readings.error ?? thresholds.error ?? alerts.error)?.message}`} /><Button label="Retry" secondary onPress={() => { void readings.refetch(); void thresholds.refetch(); void alerts.refetch(); }} /></Card> : <>
       {readings.data?.truncated && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Some readings could not be loaded. Statistics are incomplete; select a shorter range to export.</Text>}
-      <View accessibilityLabel="Latest sensor readings" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}>
+      <View accessibilityLabel="Latest sensor readings" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[4] }}>
         {parameters.map((parameter, index) => <Card key={parameter.key} style={{ flexGrow: 1, flexBasis: '47%', minWidth: 0 }}>
-          <Text style={{ color: colors.muted, fontSize: uiScale.type.caption, fontWeight: '700' }}>{parameter.title}</Text>
-          <Text style={{ color: colors.ink, fontSize: uiScale.type.title, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{number(stats[index].latest)} <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{parameter.unit}</Text></Text>
-          <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{latestRows[index] ? `Latest valid · ${formatManilaDateTime(latestRows[index]!.timestamp)} PHT` : 'No valid sensor reading in this period'}</Text>
+          <Text style={{ color: colors.muted, fontSize: 14, fontWeight: '700' }}>{parameter.title}</Text>
+          <Text style={{ color: colors.ink, fontSize: uiScale.type.title, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{number(stats[index].latest)} <Text style={{ color: colors.muted, fontSize: 13 }}>{parameter.unit}</Text></Text>
+          <Text style={{ color: colors.muted, fontSize: 13 }}>{latestRows[index] ? `Latest valid · ${formatManilaDateTime(latestRows[index]!.timestamp)} PHT` : 'No valid sensor reading in this period'}</Text>
         </Card>)}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[2] }}><Chip compact label="Safe bands use configured thresholds" /><Chip compact label="Overnight 22:00–06:00 PHT" /></View>
       <Card title="Range Statistics">
-        <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{days === 1 ? 'Last 24 hours' : days === 7 ? 'Last 7 days' : days === 21 ? 'Full cycle' : 'Custom range'} · {stats.reduce((total, stat) => total + stat.invalidReadings, 0)} invalid readings excluded</Text>
+        <Text style={{ color: colors.muted, fontSize: 13 }}>{days === 1 ? 'Last 24 hours' : days === 7 ? 'Last 7 days' : days === 21 ? 'Full cycle' : 'Custom range'} · {stats.reduce((total, stat) => total + stat.invalidReadings, 0)} invalid readings excluded</Text>
         <ScrollView horizontal showsHorizontalScrollIndicator accessibilityLabel="Range statistics table">
           <View>
-            <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: uiScale.spacing[2] }}>{['Parameter', 'Latest', 'Min', 'Max', 'Mean', 'Std dev', 'In range', 'Excursions', 'Longest (h)', 'Safe range'].map((label, index) => <Text key={label} style={{ width: index === 0 || index === 9 ? 120 : 85, color: colors.muted, fontSize: uiScale.type.caption, fontWeight: '700' }}>{label}</Text>)}</View>
+            <View style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: uiScale.spacing[2] }}>{['Parameter', 'Latest', 'Min', 'Max', 'Mean', 'Std dev', 'In range', 'Excursions', 'Longest (h)', 'Safe range'].map((label, index) => <Text key={label} style={{ width: index === 0 || index === 9 ? 120 : 85, color: colors.muted, fontSize: 13, fontWeight: '700' }}>{label}</Text>)}</View>
             {parameters.map((parameter, index) => {
               const stat = stats[index];
-              return <View key={parameter.key} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: uiScale.spacing[3] }}>{[`${parameter.title} (${parameter.unit})`, number(stat.latest), number(stat.minimum), number(stat.maximum), number(stat.mean), number(stat.standardDeviation), stat.percentInRange === null ? '—' : `${number(stat.percentInRange, 1)}%`, stat.readings ? String(stat.excursions) : '—', stat.readings ? number(stat.longestExcursionHours, 1) : '—', safeRange(parameter)].map((value, cell) => <Text key={cell} style={{ width: cell === 0 || cell === 9 ? 120 : 85, color: colors.ink, fontSize: uiScale.type.caption, fontWeight: cell === 0 ? '700' : '400' }}>{value}</Text>)}</View>;
+              return <View key={parameter.key} style={{ flexDirection: 'row', borderBottomWidth: 1, borderColor: colors.border, paddingVertical: uiScale.spacing[3] }}>{[`${parameter.title} (${parameter.unit})`, number(stat.latest), number(stat.minimum), number(stat.maximum), number(stat.mean), number(stat.standardDeviation), stat.percentInRange === null ? '—' : `${number(stat.percentInRange, 1)}%`, stat.readings ? String(stat.excursions) : '—', stat.readings ? number(stat.longestExcursionHours, 1) : '—', safeRange(parameter)].map((value, cell) => <Text key={cell} style={{ width: cell === 0 || cell === 9 ? 120 : 85, color: colors.ink, fontSize: 13, fontWeight: cell === 0 ? '700' : '400' }}>{value}</Text>)}</View>;
             })}
           </View>
         </ScrollView>
       </Card>
       {parameters.map((parameter, index) => {
         const stat = stats[index];
-        return <Card key={parameter.key} title={`${parameter.title} · ${parameter.unit}`} action={<Pressable accessibilityRole="button" accessibilityLabel={`Expand ${parameter.title} chart`} onPress={() => setExpanded(parameter.key)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface }}><Maximize2 size={18} color={colors.teal} /></Pressable>}>
-          <Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>Safe range: {safeRange(parameter)}</Text>
+        return <Card key={parameter.key} title={`${parameter.title} · ${parameter.unit}`} action={<Pressable accessibilityRole="button" accessibilityLabel={`Expand ${parameter.title} chart`} onPress={() => setExpanded(parameter.key)} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center' }}><Maximize2 size={18} color={colors.teal} /></Pressable>}>
+          <Text style={{ color: colors.muted, fontSize: 13 }}>Safe range: {safeRange(parameter)}</Text>
           <TrendChart readings={rows} parameter={parameter} />
           {metricGrid([['Latest', `${number(stat.latest)} ${parameter.unit}`], ['Min / max', `${number(stat.minimum)} / ${number(stat.maximum)}`], ['Mean', number(stat.mean)], ['In range', stat.percentInRange === null ? '—' : `${number(stat.percentInRange, 1)}%`]])}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[3] }}>{[['In-range reading', colors.teal], ['Out-of-range reading', colors.critical], ['Safe range', colors.normal], ['Overnight', colors.teal], ['Offline gap', colors.muted]].map(([label, color]) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[1] }}><View style={{ width: 10, height: 8, borderRadius: label === 'Out-of-range reading' ? uiScale.radius.pill : 2, backgroundColor: color, opacity: label === 'Overnight' || label === 'Offline gap' ? 0.4 : 1 }} /><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>{label}</Text></View>)}</View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: uiScale.spacing[3] }}>{[['In-range reading', colors.teal], ['Out-of-range reading', colors.critical], ['Safe range', colors.normal], ['Overnight', colors.teal], ['Offline gap', colors.muted]].map(([label, color]) => <View key={label} style={{ flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[1] }}><View style={{ width: 10, height: 8, borderRadius: label === 'Out-of-range reading' ? uiScale.radius.pill : 2, backgroundColor: color, opacity: label === 'Overnight' || label === 'Offline gap' ? 0.4 : 1 }} /><Text style={{ color: colors.muted, fontSize: 13 }}>{label}</Text></View>)}</View>
           {stat.invalidReadings > 0 && <Text style={{ color: colors.warning }}>{stat.invalidReadings} invalid readings excluded. Check probe.</Text>}
         </Card>;
       })}
-      <Card title="Overnight vs Daytime"><Text style={{ color: colors.muted, fontSize: uiScale.type.caption }}>Day 06:00–22:00 · night 22:00–06:00 PHT · change = night mean − day mean</Text>{parameters.map((parameter) => {
+      <Card title="Overnight vs Daytime"><Text style={{ color: colors.muted, fontSize: 13 }}>Day 06:00–22:00 · night 22:00–06:00 PHT · change = night mean − day mean</Text>{parameters.map((parameter) => {
         const { day, night } = comparisonStatistics(rows, parameter.key);
         return <View key={parameter.key} style={{ paddingVertical: uiScale.spacing[2], gap: uiScale.spacing[2] }}><Text style={{ color: colors.ink, fontWeight: '700' }}>{parameter.title} ({parameter.unit})</Text>{metricGrid([['Day mean / min', `${number(day.mean)} / ${number(day.min)}`], ['Night mean / min', `${number(night.mean)} / ${number(night.min)}`], ['Change', number(day.mean === null || night.mean === null ? null : night.mean - day.mean)]])}</View>;
       })}</Card>
@@ -723,34 +787,6 @@ export function StatusScreen() {
         {device?.invalidParameters && device.invalidParameters.length > 0 && <Text accessibilityRole="alert" style={{ color: colors.warning }}>Check probe: {device.invalidParameters.map(formatMeasuredParameterLabel).join(', ')}{device.probeCheckedAt ? ` · ${formatManilaDateTime(device.probeCheckedAt)} PHT` : ''}</Text>}
       </Card>)}
     </>}
-  </Page>;
-}
-
-export function ManagerReviewScreen() {
-  const { colors } = useTheme();
-  const { user } = useSession();
-  const allowed = canAccess(user?.role ?? null, 'validation');
-  const rows = useQuery({ queryKey: ['validation'], queryFn: () => api.listValidationRows(), enabled: allowed });
-  const tolerances = useQuery({ queryKey: ['validation-tolerances'], queryFn: () => api.getValidationTolerances(), enabled: allowed });
-  if (!allowed) return <Page><StateMessage message="You do not have access to validation." /></Page>;
-  return <Page>
-    <Title detail="Compare sensor averages with reference readings">Manager Review</Title>
-    {rows.isLoading || tolerances.isLoading ? <StateMessage message="Loading validation…" loading /> :
-      rows.isError || tolerances.isError ? <Card><StateMessage message={`Could not load validation: ${(rows.error ?? tolerances.error)?.message ?? 'Unknown error'}`} /><Button label="Retry" secondary onPress={() => { void rows.refetch(); void tolerances.refetch(); }} /></Card> :
-      !rows.data?.length || !tolerances.data ? <StateMessage message="No validation comparisons are available." /> :
-      rows.data.map((row, index) => {
-        const key = row.parameter.toLowerCase().includes('temp') ? 'temperature' : row.parameter.toLowerCase().includes('ph') ? 'ph' : 'do';
-        const tolerance = tolerances.data[key];
-        const difference = row.hydrosenseMean - row.reference;
-        const percent = row.reference === 0 ? 0 : Number((Math.abs(difference) / Math.abs(row.reference) * 100).toFixed(2));
-        return <Card key={`${row.parameter}-${index}`} title={formatMeasuredParameterLabel(row.parameter)}>
-          <DataRow label="Sensor mean" value={`${row.hydrosenseMean}`} />
-          <DataRow label="Reference" value={`${row.reference}`} />
-          <DataRow label="Error" value={`${Number(difference.toFixed(3))} (${percent}%)`} />
-          <DataRow label="Tolerance" value={`±${tolerance}`} />
-          <DataRow label="Result" value={Math.abs(difference) <= tolerance ? 'Pass' : 'Fail'} valueColor={Math.abs(difference) <= tolerance ? colors.normal : colors.critical} />
-        </Card>;
-      })}
   </Page>;
 }
 
@@ -872,8 +908,8 @@ export function ActivityLogsScreen() {
       <Card title="Filters" style={{ padding: uiScale.spacing[3] }}>
         <View style={{ gap: uiScale.spacing[3] }}>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: uiScale.spacing[2] }}>
-          <FilterDropdown label="Kind" summary={kindFilter === 'all' ? 'All kinds' : kindFilter === 'OPERATION' ? 'Operation' : kindFilter === 'ENVIRONMENT' ? 'Environment' : 'Alert resolution'} icon={<ListFilter size={14} color={colors.teal} />} triggerStyle={{ height: 38 }} singleLine options={[{ value: 'all', label: 'All kinds' }, { value: 'OPERATION', label: 'Operation' }, { value: 'ENVIRONMENT', label: 'Environment' }, { value: 'ALERT RESOLUTION', label: 'Alert resolution' }]} value={kindFilter} expanded={expandedFilter === 'kind'} onToggle={() => setExpandedFilter((current) => current === 'kind' ? null : 'kind')} onChange={(value) => { setKindFilter(value as ActivityLogKind | 'all'); setExpandedFilter(null); }} />
-          <FilterDropdown label="Date range" summary={dateFrom || dateTo ? `${dateFrom || 'Any'} to ${dateTo || 'Any'}` : 'Any date'} icon={<CalendarDays size={14} color={colors.teal} />} triggerStyle={{ height: 38 }} singleLine expanded={expandedFilter === 'dates'} onToggle={() => setExpandedFilter((current) => current === 'dates' ? null : 'dates')}>
+          <FilterDropdown label="Kind" summary={kindFilter === 'all' ? 'All kinds' : kindFilter === 'OPERATION' ? 'Operation' : kindFilter === 'ENVIRONMENT' ? 'Environment' : 'Alert resolution'} icon={<ListFilter size={14} color={colors.teal} />} triggerStyle={{ height: 44 }} singleLine options={[{ value: 'all', label: 'All kinds' }, { value: 'OPERATION', label: 'Operation' }, { value: 'ENVIRONMENT', label: 'Environment' }, { value: 'ALERT RESOLUTION', label: 'Alert resolution' }]} value={kindFilter} expanded={expandedFilter === 'kind'} onToggle={() => setExpandedFilter((current) => current === 'kind' ? null : 'kind')} onChange={(value) => { setKindFilter(value as ActivityLogKind | 'all'); setExpandedFilter(null); }} />
+          <FilterDropdown label="Date range" summary={dateFrom || dateTo ? `${dateFrom || 'Any'} to ${dateTo || 'Any'}` : 'Any date'} icon={<CalendarDays size={14} color={colors.teal} />} triggerStyle={{ height: 44 }} singleLine expanded={expandedFilter === 'dates'} onToggle={() => setExpandedFilter((current) => current === 'dates' ? null : 'dates')}>
             <View style={[layout.dates, width < 600 && { flexDirection: 'column', alignItems: 'stretch' }]}>
               <View style={{ flex: 1, minWidth: 0 }}><CalendarFilterField label="From date (PHT)" value={dateFrom} onChangeText={setDateFrom} /></View>
               <View style={{ flex: 1, minWidth: 0 }}><CalendarFilterField label="To date (PHT)" value={dateTo} onChangeText={setDateTo} /></View>
@@ -890,7 +926,7 @@ export function ActivityLogsScreen() {
           </View>
           {user?.role === 'admin' ? <Pressable accessibilityRole="button" accessibilityLabel={exportingLogs ? 'Preparing CSV' : 'Share CSV'} accessibilityState={{ disabled: exportingLogs || logs.isLoading || logs.isError || tanks.isLoading || Boolean(tanks.error) || filteredLogs.length === 0 }} disabled={exportingLogs || logs.isLoading || logs.isError || tanks.isLoading || Boolean(tanks.error) || filteredLogs.length === 0} onPress={() => void shareLogs()} style={{ width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, backgroundColor: colors.surface, opacity: exportingLogs || logs.isLoading || logs.isError || tanks.isLoading || Boolean(tanks.error) || filteredLogs.length === 0 ? 0.5 : 1 }}><FileDown size={18} color={colors.teal} /></Pressable> : null}
         </View>
-        {logs.isLoading || tanks.isLoading ? <StateMessage message="Loading activity logs…" loading /> : logs.isError ? <><StateMessage message={`Could not load activity logs: ${logs.error.message}`} /><Button label="Retry" secondary onPress={() => void logs.refetch()} /></> : tanks.error ? <StateMessage message={`Could not load tanks: ${tanks.error.message}`} /> : filteredLogs.length === 0 ? <StateMessage message="No activity logs match the selected filters." spacious /> : <View style={{ gap: uiScale.spacing[2] + 2 }}>{filteredLogs.slice(0, 20).map((log) => <View key={log.id} style={{ padding: uiScale.spacing[3], borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.spacing[4], backgroundColor: colors.card }}>
+        {logs.isLoading || tanks.isLoading ? <StateMessage message="Loading activity logs…" loading /> : logs.isError ? <><StateMessage message={`Could not load activity logs: ${logs.error.message}`} /><Button label="Retry" secondary onPress={() => void logs.refetch()} /></> : tanks.error ? <StateMessage message={`Could not load tanks: ${tanks.error.message}`} /> : filteredLogs.length === 0 ? <StateMessage message="No activity logs match the selected filters." spacious /> : <View style={{ gap: uiScale.spacing[2] + 2 }}>{filteredLogs.slice(0, 20).map((log) => <Card key={log.id} style={{ padding: uiScale.spacing[3], gap: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: uiScale.spacing[2] }}>
             <View style={{ width: 36, height: 36, borderRadius: uiScale.radius.pill, backgroundColor: colors.selected, alignItems: 'center', justifyContent: 'center' }}>
               {log.kind === 'OPERATION' ? <ClipboardList size={16} color={colors.teal} /> : log.kind === 'ENVIRONMENT' ? <CloudSun size={16} color={colors.teal} /> : <CheckCircle2 size={16} color={colors.teal} />}
@@ -905,7 +941,7 @@ export function ActivityLogsScreen() {
             </View>
           </View>
           <Text style={{ color: colors.ink, marginTop: uiScale.spacing[2] }} numberOfLines={3}>{log.notes ?? '—'}</Text>
-        </View>)}</View>}
+        </Card>)}</View>}
       </View>
     </View>
     </View>
@@ -948,6 +984,53 @@ export function ActivityLogsScreen() {
       </Modal>
     )}
   </Page>;
+}
+
+const deviceCommandLabels: Record<DeviceCommandType, string> = {
+  do_calibrate_zero: 'Zero calibration',
+  do_calibrate_100: '100% calibration',
+  do_salinity: 'Salinity',
+};
+
+function DoSensorControlCard({ tankId }: { tankId: string }) {
+  const { colors } = useTheme();
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ['device-commands', tankId],
+    queryFn: () => api.listDeviceCommands(tankId),
+    enabled: Boolean(tankId),
+    refetchInterval: (current) => {
+      const latest = current.state.data?.[0];
+      return latest && (latest.status === 'pending' || latest.status === 'sent') ? 2000 : false;
+    },
+  });
+  const send = useMutation({
+    mutationFn: (command: { type: Exclude<DeviceCommandType, 'do_salinity'> }) => api.sendDeviceCommand({ tankId, ...command }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['device-commands', tankId] }),
+  });
+  const latest = query.data?.[0];
+  const open = latest && (latest.status === 'pending' || latest.status === 'sent') &&
+    Date.now() - Date.parse(latest.createdAt) < 2 * 60 * 1000;
+  const busy = send.isPending || Boolean(open);
+
+  function run(type: Exclude<DeviceCommandType, 'do_salinity'>) {
+    Alert.alert('Send command', `Send "${deviceCommandLabels[type]}" to the DO sensor?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Send', onPress: () => send.mutate({ type }) },
+    ]);
+  }
+
+  return <Card title="DO Sensor Control" style={{ gap: uiScale.spacing[3] }}>
+    <Text style={{ color: colors.muted }}>Commands are delivered through the cloud and run on the device within a few seconds.</Text>
+    <Button label="Zero calibration" secondary disabled={!tankId || busy} onPress={() => run('do_calibrate_zero')} />
+    <Button label="100% calibration" secondary disabled={!tankId || busy} onPress={() => run('do_calibrate_100')} />
+    {send.isError && <Text accessibilityRole="alert" style={{ color: colors.critical }}>{send.error.message}</Text>}
+    {query.isError ? <StateMessage message="Could not load command status." /> : !latest ? <Text style={{ color: colors.muted }}>No commands sent yet.</Text> : (
+      <Text style={{ color: colors.ink }}>
+        {deviceCommandLabels[latest.type]}{latest.value !== null ? ` (${latest.value} PPM)` : ''}: {latest.status}{latest.message ? ` — ${latest.message}` : ''}
+      </Text>
+    )}
+  </Card>;
 }
 
 export function CalibrationAndMaintenanceScreen() {
@@ -1042,6 +1125,7 @@ export function CalibrationAndMaintenanceScreen() {
         </View>;
       })}
     </Card>
+    {canCalibrate && <DoSensorControlCard tankId={tankId} />}
   </Page>;
 }
 
@@ -1146,7 +1230,7 @@ export function HistoryScreen() {
   return <Page bottomPadding={tabBarHeight + uiScale.spacing[4]}>
     <Title>History</Title>
     <View style={layout.cards}>
-      <View style={{ backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: uiScale.radius.control, paddingHorizontal: uiScale.spacing[3] }}>
+      <Card radius={uiScale.radius.control} style={{ paddingHorizontal: uiScale.spacing[3], paddingVertical: 0, gap: 0 }}>
         <Pressable accessibilityRole="button" accessibilityLabel={`Filter by: ${tankLabel} · ${from} to ${to} · ${parameterLabel}`} accessibilityState={{ expanded: filtersOpen }} onPress={() => setFiltersOpen((open) => !open)} style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: uiScale.spacing[2] }}>
           <Text style={{ color: colors.ink, fontWeight: '700' }}>Filter by:</Text>{filtersOpen ? <ChevronUp size={20} color={colors.muted} /> : <ChevronDown size={20} color={colors.muted} />}
         </Pressable>
@@ -1162,7 +1246,7 @@ export function HistoryScreen() {
             </View>
           </FilterDropdown>
         </View>}
-      </View>
+      </Card>
       <Card title="Readings" style={{ width: '100%', minWidth: 0 }}>
         {!validRange ? <StateMessage message="Enter a valid start and end date." /> : !tankId ? <StateMessage message="No tank is selected." /> : query.isLoading && !partialRows ? <StateMessage message="Loading readings…" loading /> : query.isError ? <><StateMessage message={`Could not load readings: ${query.error.message}`} /><Button label="Retry" secondary onPress={() => void query.refetch()} /></> : <>
           <Text style={layout.count}>{rows.length} readings</Text>

@@ -10,8 +10,8 @@ vi.mock('react', async (importOriginal) => ({
 vi.mock('react-native', () => ({ Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text', View: 'View', useWindowDimensions: () => ({ width: state.width }) }));
 vi.mock('lucide-react-native', () => ({ CalendarDays: 'CalendarDays', Check: 'Check', ChevronDown: 'ChevronDown', Droplets: 'Droplets' }));
 vi.mock('../theme', () => ({
-  uiScale: { spacing: { 1: 4, 2: 8, 3: 12 }, radius: { control: 12 }, type: { caption: 12 } },
-  useTheme: () => ({ colors: { muted: 'muted', teal: 'teal', border: 'border', surface: 'surface', selected: 'selected', ink: 'ink' } }),
+  uiScale: { spacing: { 1: 4, 2: 8, 3: 12 }, radius: { control: 12, pill: 999 }, type: { caption: 12 } },
+  useTheme: () => ({ colors: { muted: 'muted', teal: 'teal', border: 'border', surface: 'surface', selected: 'selected', glassControl: 'glass', ink: 'ink' } }),
 }));
 vi.mock('./ui', () => ({ CalendarFilterField: 'CalendarFilterField' }));
 
@@ -33,6 +33,8 @@ it('shows range tabs and changes the tank and range', () => {
   let buttons = elements(TrendFilters(props), 'Pressable');
   expect(buttons.map((button) => button.props.accessibilityLabel)).toEqual(['Tank: Tank A', '24 hours', '7 days', 'Full cycle (21 days)', 'Custom']);
   expect(buttons[1].props.accessibilityState).toEqual({ selected: true });
+  expect(buttons[1].props.style).toMatchObject({ minHeight: 44, borderRadius: 999, backgroundColor: 'selected' });
+  expect(buttons[2].props.style).toMatchObject({ minHeight: 44, borderRadius: 999, backgroundColor: 'glass' });
   (buttons[2].props.onPress as () => void)();
   expect(onDaysChange).toHaveBeenCalledWith(7);
   (buttons[0].props.onPress as () => void)();

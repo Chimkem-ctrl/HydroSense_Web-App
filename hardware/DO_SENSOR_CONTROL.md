@@ -6,7 +6,7 @@ This document describes the new DO (Dissolved Oxygen) sensor control features ad
 
 Three key features have been implemented to enhance DO sensor management:
 
-1. **On-demand DO polling** - Read the sensor without waiting for the automatic 30-second interval
+1. **On-demand DO polling** - Read the sensor without waiting for the automatic 15-second interval
 2. **100% calibration** - Trigger 100% saturation calibration via MODBUS register 0x1010
 3. **Salinity compensation** - Set salinity values via MODBUS register 0x1020
 
@@ -24,7 +24,20 @@ The DO sensor (RS-LDO-N01) is configured with:
 
 ---
 
-## API Endpoints
+## Remote Commands (no IP address needed)
+
+The device polls the cloud API every 5 seconds (`POST /v1/hardware/commands`) and runs any queued DO command, then reports the outcome (`POST /v1/hardware/commands/result`). Queue commands as a manager/admin with `Authorization: Bearer <token>`:
+
+```
+POST /v1/device-commands
+{ "tankId": "<tank uuid>", "type": "do_calibrate_zero" | "do_calibrate_100" | "do_salinity", "value": 35 }
+
+GET /v1/device-commands?tank_id=<tank uuid>   # status: pending -> sent -> done | failed | expired
+```
+
+`value` (0-65535 PPM) is required only for `do_salinity`. Commands not completed within 2 minutes expire, and only one open command per device is allowed. Apply migration `20261201000000_device_commands.sql` first. The local HTTP endpoints below still work as a same-network fallback.
+
+## API Endpoints (local fallback)
 
 The command server listens on **http://{ESP_IP}:8080** and provides the following endpoints:
 
@@ -80,9 +93,9 @@ GET http://192.168.1.100:8080/do/poll
 ```
 
 **Notes:**
-- This command bypasses the 30-second sampling interval
+- This command bypasses the 15-second sampling interval
 - Useful for immediate sensor verification or troubleshooting
-- Returns the same data as the automatic 30-second polling
+- Returns the same data as the automatic 15-second polling
 
 ---
 
@@ -299,17 +312,17 @@ Modbus write to 0x1010: 0x0002 (success)
 
 ## Automatic Sampling
 
-The firmware continues to perform automatic DO sampling every 30 seconds in addition to on-demand polling:
+The firmware continues to sample every 15 seconds in addition to on-demand polling. Scheduled readings are marked for logging every 30 minutes:
 
 ```cpp
-if (firstSample || now - lastSample >= 30000) {
+if (firstSample || now - lastSample >= SAMPLE_INTERVAL_MS) {
   firstSample = false;
   lastSample = now;
   sampleAndStore();
 }
 ```
 
-The on-demand polling is **independent** of this interval and can be called at any time.
+The on-demand polling is **independent** of the sampling interval and can be called at any time.
 
 ---
 

@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   listReadings: vi.fn(),
   shareAsync: vi.fn(),
   writeAsStringAsync: vi.fn(),
+  nativeAlert: vi.fn((_title: string, _message: string, buttons?: Array<{ text: string; onPress?: () => void }>) => buttons?.find((button) => button.text === 'Share')?.onPress?.()),
 }));
 vi.mock('react', async (importOriginal) => ({
   ...await importOriginal<typeof import('react')>(),
@@ -41,7 +42,7 @@ vi.mock('react', async (importOriginal) => ({
   },
 }));
 vi.mock('react-native', () => ({
-  Alert: { alert: (_title: string, _message: string, buttons: Array<{ text: string; onPress?: () => void }>) => buttons.find((button) => button.text === 'Share')?.onPress?.() }, KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
+  Alert: { alert: state.nativeAlert }, KeyboardAvoidingView: 'KeyboardAvoidingView', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'ScrollView', Text: 'Text',
   TextInput: 'TextInput', View: 'View', StyleSheet: { create: (styles: object) => styles },
   Platform: { OS: 'android' },
   useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -68,7 +69,7 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 vi.mock('lucide-react-native', () => Object.fromEntries([
   'Activity', 'AlertCircle', 'AlertTriangle', 'CalendarDays', 'CheckCircle2', 'ChevronDown', 'ChevronRight', 'ChevronUp',
-  'ClipboardList', 'CloudSun', 'Database', 'Droplets', 'Eye', 'FileDown', 'FileText', 'ListFilter', 'MapPin','Maximize2', 'MessageCircle',
+  'ClipboardList', 'Clock3', 'CloudSun', 'Database', 'Droplets', 'Eye', 'FileDown', 'FileText', 'Info', 'ListFilter', 'MapPin','Maximize2', 'MessageCircle',
   'MoreHorizontal', 'Plus', 'Printer', 'Trash2', 'UserRound', 'Users', 'Waves', 'Wifi',
 ].map((name) => [name, name])));
 vi.mock('expo-file-system/legacy', () => ({ documentDirectory: 'file://documents/', EncodingType: { Base64: 'base64' }, writeAsStringAsync: state.writeAsStringAsync }));
@@ -78,10 +79,10 @@ vi.mock('./state', () => ({
   useSession: () => ({ user: { id: 'user', name: 'Test User', role: state.role } }),
   useTankSelection: () => ({ tanks: [...(state.selectedTank ? [state.selectedTank] : []), ...state.additionalTanks], tankId: state.selectedTank?.id, allTanks: state.allTanks, hatchery: state.hatchery, setHatchery: state.setHatchery, setTankId: state.setTankId, isLoading: false, error: null }),
 }));
-vi.mock('./theme', () => ({ authColors: { scrimBottom: '#000' }, uiScale: { radius: { pill: 999 }, spacing: [0, 4, 8, 12, 16, 20], type: { body: 14 } }, useTheme: () => ({ colors: {} }) }));
+vi.mock('./theme', () => ({ authColors: { scrimBottom: '#000' }, uiScale: { radius: { pill: 999 }, spacing: [0, 4, 8, 12, 16, 20], type: { body: 14 } }, useTheme: () => ({ mode: 'dark', reduceTransparency: false, colors: { normal: '#86efac', warning: '#fcd34d', critical: '#fca5a5' } }) }));
 vi.mock('./components/ui', () => ({
-  Button: 'Button', CalendarFilterField: 'CalendarFilterField', Card: 'Card', Chip: 'Chip', DataRow: 'DataRow', Page: 'Page', RecordRow: 'RecordRow', RecordMetrics: 'RecordMetrics', StateMessage: 'StateMessage', Title: 'Title', primaryButtonGradient: ['#000', '#fff'],
-  GlassDialog: 'GlassDialog', RedesignedContext: {},
+  Button: 'Button', CalendarFilterField: 'CalendarFilterField', Card: 'Card', CenteredModal: 'CenteredModal', Chip: 'Chip', DataRow: 'DataRow', Page: 'Page', RecordRow: 'RecordRow', RecordMetrics: 'RecordMetrics', StateMessage: 'StateMessage', Title: 'Title', primaryButtonGradient: ['#000', '#fff'],
+  GlassDialog: 'GlassDialog', RedesignedContext: {}, dashboardCardStyle: () => ({}),
 }));
 vi.mock('./components/AlertFilters', () => ({ AlertFilters: 'AlertFilters' }));
 vi.mock('./components/HatcheryPicker', () => ({ HatcheryPicker: 'HatcheryPicker' }));
@@ -126,6 +127,7 @@ beforeEach(() => {
   state.listReadings.mockReset();
   state.writeAsStringAsync.mockReset();
   state.shareAsync.mockReset();
+  state.nativeAlert.mockClear();
   state.profile = { site: 'camiguin-sagay' };
   state.profileError = null;
   state.createTank.mockReset();
@@ -152,6 +154,20 @@ it('shows completion actions only for pending calibration schedules', async () =
   await state.mutations[1].mutationFn('pending' as never);
   expect(state.completeCalibrationLog).toHaveBeenCalledWith('pending', 'Test User');
   expect(nodes.some((node) => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.includes(' by Technician'))).toBe(true);
+});
+
+it('places DO sensor control after the other calibration cards', () => {
+  const nodes = elements(CalibrationAndMaintenanceScreen());
+  const thresholds = nodes.findIndex((node) => node.type === 'Card' && node.props.title === 'Measurement Thresholds');
+  const control = nodes.findIndex((node) => typeof node.type === 'function' && node.type.name === 'DoSensorControlCard');
+  expect(thresholds).toBeGreaterThan(-1);
+  expect(control).toBeGreaterThan(thresholds);
+  const component = nodes[control];
+  const card = (component.type as (props: { tankId: string }) => ReactNode)({ tankId: 'tank' });
+  const cardNodes = elements(card);
+  expect(cardNodes.some((node) => node.props.label === 'Salinity (PPM)' || node.props.label === 'Set salinity')).toBe(false);
+  expect(cardNodes.some((node) => node.props.label === 'Zero calibration')).toBe(true);
+  expect(cardNodes.some((node) => node.props.label === '100% calibration')).toBe(true);
 });
 
 it('sends mobile calibration calendar dates and rejects invalid dates', async () => {
@@ -184,6 +200,72 @@ describe('monitoring and report views', () => {
   const renderHome = () => HomeScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Home'>);
   const textValues = (nodes: ReactElement<Record<string, unknown>>[]) => nodes.filter((node) => node.type === 'Text').map((node) => node.props.children);
 
+  it('keeps the tank selector outside the scrolling home page and selects another tank', () => {
+    state.additionalTanks = [{ ...tank, id: 'tank-b', name: 'Tank Beta' }];
+    const nodes = elements(renderHome());
+    const picker = nodes.find((node) => typeof node.type === 'function' && node.type.name === 'TankPicker')!;
+    const page = nodes.find((node) => node.type === 'Page')!;
+    expect(picker.props.segmented).toBe(true);
+    expect(elements(page)).not.toContain(picker);
+    const pickerNodes = elements((picker.type as (props: { segmented: boolean }) => ReactNode)({ segmented: true }));
+    const tabs = pickerNodes.filter((node) => node.type === 'Pressable');
+    expect(tabs.map((tab) => tab.props.accessibilityState)).toEqual([{ selected: true }, { selected: false }]);
+    (tabs[1].props.onPress as () => void)();
+    expect(state.setTankId).toHaveBeenCalledWith('tank-b');
+  });
+
+  it.each([
+    [30, '#86efac', 'Normal'],
+    [32.2, '#fcd34d', 'Warning'],
+    [34, '#fca5a5', 'Critical'],
+  ])('matches the metric marker and badge to its status', (temperature, color, label) => {
+    const readingCard = elements(renderHome()).find((node) => typeof node.type === 'function' && node.type.name === 'ReadingCard')!;
+    const card = (readingCard.type as (props: Record<string, unknown>) => ReactNode)({
+      ...readingCard.props, reading: { ...reading, temperature }, threshold: { parameter: 'temperature', min: 28, max: 32 }, stale: false,
+    });
+    const cardNodes = elements(card);
+    expect(cardNodes.find((node) => node.type === 'RangeBar')?.props.markerColor).toBe(color);
+    expect(cardNodes.find((node) => typeof node.type === 'function' && node.type.name === 'StatusPill')?.props).toMatchObject({ color, label });
+  });
+
+  it('shows the reference dashboard details and navigates to its actions', () => {
+    state.values = [Date.parse(reading.timestamp), null];
+    state.queryData['latest-reading'] = { ...reading, temperature: 30, doMgL: 6.1, ph: 8.12 };
+    const nodes = elements(renderHome());
+    const text = textValues(nodes);
+    expect(text).toContain('Tank Alpha has readings that need attention');
+    expect(text).toContain('Review the measured readings and their status below.');
+    expect(text).toContain('Current Water Quality');
+    expect(text).toContain('Latest measured readings for the selected tank');
+    expect(text).toContain('Latest events for the selected tank');
+    expect(text).toContain(tank.deviceId);
+    expect(text).toEqual(expect.arrayContaining([expect.stringMatching(/^Last reading .* PHT$/)]));
+    for (const [label, route] of [['Activity Logs', 'Activity'], ['View trends', 'Trends']] as const) {
+      const action = nodes.find((node) => node.type === 'Pressable' && elements(node).some((child) => child.type === 'Text' && child.props.children === label))!;
+      (action.props.onPress as () => void)();
+      expect(navigate).toHaveBeenCalledWith(route);
+    }
+
+    state.index = 0;
+    state.queryData['latest-reading'] = { ...reading, temperature: 30, doMgL: 6.1, ph: 7.9 };
+    expect(textValues(elements(renderHome()))).toContain('Tank Alpha readings are within the configured ranges');
+  });
+
+  it('shows the configured range scale from the metric info button', () => {
+    const readingCard = elements(renderHome()).find((node) => typeof node.type === 'function' && node.type.name === 'ReadingCard')!;
+    const card = (readingCard.type as (props: Record<string, unknown>) => ReactNode)({
+      ...readingCard.props, reading: { ...reading, temperature: 30 }, threshold: { parameter: 'temperature', min: 26, max: 32 }, stale: false,
+    });
+    const info = elements(card).find((node) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith('Temperature: Display scale '))!;
+    (info.props.onPress as () => void)();
+    expect(state.nativeAlert).toHaveBeenCalledWith('Range scale', expect.stringContaining('°C'));
+
+    const phCard = (readingCard.type as (props: Record<string, unknown>) => ReactNode)({
+      ...readingCard.props, parameter: 'ph', reading: { ...reading, ph: 8.12 }, threshold: { parameter: 'ph', min: 7.5, max: 8.3 }, stale: false,
+    });
+    expect(elements(phCard).some((node) => node.props.accessibilityLabel === 'pH: Display scale 7.1–8.7 pH')).toBe(true);
+  });
+
   it('shows the tank name instead of its ID in the alert list', () => {
     state.queryData.alerts = [alert];
     const nodes = elements(AlertsScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Alerts'>));
@@ -196,7 +278,7 @@ describe('monitoring and report views', () => {
     state.queryData['latest-reading'] = null;
     const nodes = elements(renderHome());
     const cards = nodes.filter((node) => node.type === 'Card');
-    expect(cards.map((node) => node.props.title)).toEqual(['Device Connection', 'Recent Alerts']);
+    expect(cards.map((node) => node.props.title).filter(Boolean)).toEqual(['Device Connection', 'Recent Alerts']);
   });
 
   it('submits a hatchery-wide weather event from the activity form', () => {
@@ -317,6 +399,8 @@ describe('monitoring and report views', () => {
     state.queryData.alerts = [0, 1, 2, 3, 4].map((index) => ({ ...alert, id: `${index}`, createdAt: `2024-01-0${index + 1}T00:00:00Z` }));
     const card = elements(renderHome()).find((node) => node.type === 'Card' && node.props.title === 'Recent Alerts')!;
     expect(elements(card).filter((node) => typeof node.type === 'function' && node.type.name === 'SeverityBadge')).toHaveLength(4);
+    expect(elements(card).filter((node) => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.slice(0, 4).join('') === 'Temperature · 32 · ')).toHaveLength(4);
+    expect(elements(card).filter((node) => node.type === 'Text' && node.props.children === '30')).toHaveLength(4);
     const action = card.props.action as ReactElement<{ onPress: () => void }>;
     action.props.onPress();
     expect(navigate).toHaveBeenCalledWith('Alerts');
@@ -510,6 +594,7 @@ describe('mobile navigation', () => {
     const screen = elements(MoreScreen(props));
     const users = screen.find((item) => item.type === 'Pressable' && elements(item).some((child) => child.type === 'Text' && child.props.children === 'Users & Roles'));
     const audit = screen.find((item) => item.type === 'Pressable' && elements(item).some((child) => child.type === 'Text' && child.props.children === 'Audit & System Logs'));
+    expect(screen.some((item) => item.type === 'Text' && item.props.children === 'Validation')).toBe(false);
     expect(Boolean(users)).toBe(role !== 'operator');
     expect(Boolean(audit)).toBe(role === 'admin');
     if (users) {
@@ -534,11 +619,30 @@ describe('tank registration', () => {
   beforeEach(() => {
     state.queryData['hardware-inventory'] = [{ deviceId: 'HS-1', name: 'Sensor 1', available: true }];
   });
+
+  it.each(['operator', 'manager', 'admin'] as const)('offers monitoring period editing for every tank to %s', (role) => {
+    state.role = role;
+    state.selectedTank = { id: 'one', name: 'Tank 01', site: 'Sagay', deviceId: 'HS-001', rearingStartDate: '2026-11-10' };
+    state.additionalTanks = [{ id: 'two', name: 'Tank 02', site: 'Sagay', deviceId: 'HS-002', rearingStartDate: '2026-11-10' }];
+    const cards = elements(renderTanks()).filter((item) => typeof item.type === 'function' && item.type.name === 'TankSummaryCard');
+    expect(cards).toHaveLength(2);
+    expect(cards.every((card) => typeof card.props.onEditPeriod === 'function')).toBe(true);
+    (cards[1].props.onEditPeriod as () => void)();
+    const sheet = elements(renderTanks()).find((item) => typeof item.type === 'function' && item.type.name === 'MonitoringPeriodSheet');
+    expect(sheet?.props.tank).toEqual(state.additionalTanks[0]);
+  });
+
+  it('keeps the monitoring period read-only for an unrecognized role', () => {
+    state.role = 'viewer' as typeof state.role;
+    state.selectedTank = { id: 'one', name: 'Tank 01', site: 'Sagay', deviceId: 'HS-001', rearingStartDate: '2026-11-10' };
+    const card = elements(renderTanks()).find((item) => typeof item.type === 'function' && item.type.name === 'TankSummaryCard');
+    expect(card?.props.onEditPeriod).toBeUndefined();
+  });
   it.each(['manager', 'admin'] as const)('opens the registration form for %s', (role) => {
     state.role = role;
     const open = elements(renderTanks()).find((item) => item.type === 'Button' && item.props.label === 'Register tank');
     (open?.props.onPress as () => void)();
-    const modal = elements(renderTanks()).find((item) => item.type === 'Modal');
+    const modal = elements(renderTanks()).find((item) => item.type === 'CenteredModal');
     expect(modal?.props.visible).toBe(true);
   });
 
@@ -546,7 +650,7 @@ describe('tank registration', () => {
     state.role = 'operator';
     const buttons = elements(renderTanks()).filter((item) => item.type === 'Button' && item.props.label === 'Register tank');
     expect(buttons).toHaveLength(1);
-    expect(elements(renderTanks()).find((item) => item.type === 'Modal')?.props.visible).toBe(false);
+    expect(elements(renderTanks()).find((item) => item.type === 'CenteredModal')?.props.visible).toBe(false);
   });
 
   it('only offers unassigned hardware and rejects an unavailable device', async () => {

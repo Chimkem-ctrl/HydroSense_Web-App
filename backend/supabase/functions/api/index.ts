@@ -140,17 +140,22 @@ Deno.serve(async (request) => {
 
     if (action === "/v1/auth/signup" && request.method === "POST") {
       const body = await readJson(request);
-      const required = ["firstName", "lastName", "employeeId", "phone", "email", "emergencyContactName", "emergencyContactPhone"];
+      const required = ["firstName", "lastName", "phone", "email"];
       if (!["operator", "manager", "admin"].includes(body.requestedRole)) {
         return json({ error: "Select a valid requested role." }, 400);
       }
-      if (required.some((key) => typeof body[key] !== "string" || !body[key].trim()) ||
-          typeof body.password !== "string" || body.password.length < 8 ||
-          !["camiguin-sagay", "camiguin-benoni"].includes(body.hatcheryId) ||
-          !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) ||
-          !/^[+()\d\s.-]{7,20}$/.test(body.phone.trim()) ||
-          !/^[+()\d\s.-]{7,20}$/.test(body.emergencyContactPhone.trim())) {
-        return json({ error: "Complete all required fields with valid contact details and a password of at least 8 characters." }, 400);
+      const missing = required.find((key) => typeof body[key] !== "string" || !body[key].trim());
+      if (missing) return json({ error: `${missing} is required.` }, 400);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim())) return json({ error: "Enter a valid email address." }, 400);
+      const phoneDigits = body.phone.replace(/\D/g, "");
+      if (!/^\+?[\d()\s.-]+$/.test(body.phone.trim()) || phoneDigits.length < 7 || phoneDigits.length > 15) {
+        return json({ error: "Enter a valid contact number." }, 400);
+      }
+      if (typeof body.password !== "string" || body.password.length < 8) {
+        return json({ error: "Use a password of at least 8 characters." }, 400);
+      }
+      if (!["camiguin-sagay", "camiguin-benoni"].includes(body.hatcheryId)) {
+        return json({ error: "Select a valid subscribed hatchery." }, 400);
       }
       const address = body.address;
       if (!address || address.country !== "PH" || typeof address.street !== "string" || !address.street.trim() ||
@@ -166,6 +171,14 @@ Deno.serve(async (request) => {
         ? `Manila - ${location.municipality.name}` : location.municipality.name;
       const formattedAddress = [address.street.trim(), location.barangay.name, cityName,
         location.province?.name ?? location.region.name, "Philippines"].join(", ");
+      // Supabase silently skips the confirmation email when the address already has an auth user, so a rejected request must be cleared first.
+      const { data: previous, error: previousError } = await admin.from("profiles").select("id,status")
+        .eq("email", body.email.trim().toLowerCase()).maybeSingle();
+      if (previousError) return serverError(previousError);
+      if (previous?.status === "rejected") {
+        const { error: removeError } = await admin.auth.admin.deleteUser(previous.id);
+        if (removeError && removeError.status !== 404) return serverError(removeError);
+      }
       const authClient = createClient(supabaseUrl, anonKey);
       const siteUrl = Deno.env.get("SITE_URL") ?? "http://localhost:5173";
       const { error } = await authClient.auth.signUp({
@@ -176,11 +189,8 @@ Deno.serve(async (request) => {
           data: {
             firstName: body.firstName,
             lastName: body.lastName,
-            employeeId: body.employeeId,
             phone: body.phone,
             address: formattedAddress,
-            emergencyContactName: body.emergencyContactName,
-            emergencyContactPhone: body.emergencyContactPhone,
             hatcheryId: body.hatcheryId,
             requestedRole: body.requestedRole,
           },
@@ -221,7 +231,8 @@ Deno.serve(async (request) => {
       });
     }
 
-    if ((action === "/v1/ingest/readings" || action === "/v1/ingest/live" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds") && request.method === "POST") {
+    if ((action === "/v1/ingest/readings" || action === "/v1/ingest/live" || action === "/v1/hardware/heartbeat" || action === "/v1/hardware/thresholds" ||
+        action === "/v1/hardware/commands" || action === "/v1/hardware/commands/result") && request.method === "POST") {
       const hardwareKey = Deno.env.get("HARDWARE_INGEST_API_KEY");
       const suppliedKey = request.headers.get("x-hardware-api-key");
       if (!hardwareKey || !suppliedKey || !await secureEqual(suppliedKey, hardwareKey)) {
@@ -265,6 +276,35 @@ Deno.serve(async (request) => {
           const { data, error } = await admin.from("thresholds").select("parameter,min_value,max_value");
           if (error) return serverError(error);
           return json({ thresholds: data });
+        }
+        if (action === "/v1/hardware/commands") {
+          const cutoff = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+          const { error: expiryError } = await admin.from("device_commands").update({ status: "expired", completed_at: new Date().toISOString() })
+            .eq("device_id", deviceId).in("status", ["pending", "sent"]).lt("created_at", cutoff);
+          if (expiryError) return serverError(expiryError);
+          const { data: next, error } = await admin.from("device_commands").select("id")
+            .eq("device_id", deviceId).eq("status", "pending")
+            .order("created_at", { ascending: true }).limit(1).maybeSingle();
+          if (error) return serverError(error);
+          if (!next) return json({ command: null });
+          const { data: claimed, error: claimError } = await admin.from("device_commands")
+            .update({ status: "sent", sent_at: new Date().toISOString() })
+            .eq("id", next.id).eq("status", "pending").select("id,type,value").maybeSingle();
+          if (claimError) return serverError(claimError);
+          return json({ command: claimed ? { id: claimed.id, type: claimed.type, value: claimed.value } : null });
+        }
+        if (action === "/v1/hardware/commands/result") {
+          const commandId = String(reading.commandId ?? "");
+          if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(commandId) || typeof reading.success !== "boolean") {
+            return json({ error: "commandId and success are required." }, 400);
+          }
+          const message = typeof reading.message === "string" ? reading.message.slice(0, 200) : null;
+          const { data, error } = await admin.from("device_commands")
+            .update({ status: reading.success ? "done" : "failed", message, completed_at: new Date().toISOString() })
+            .eq("id", commandId).eq("device_id", deviceId).eq("status", "sent").select("id").maybeSingle();
+          if (error) return serverError(error);
+          if (!data) return json({ error: "Command not found or not awaiting a result." }, 404);
+          return json({ accepted: true });
         }
       }
       const numericValue = (value: unknown) =>
@@ -613,6 +653,8 @@ Deno.serve(async (request) => {
         name: tank.name,
         site: tank.site,
         rearingStartDate: tank.rearing_start_date,
+        monitoringStartDate: tank.monitoring_start_date,
+        monitoringEndDate: tank.monitoring_end_date,
         deviceId: tank.device_id,
       })));
     }
@@ -634,6 +676,26 @@ Deno.serve(async (request) => {
       const { error: auditError } = await admin.from("audit_logs").insert({ user_name: actor, action: "Tank registered", detail: `${data.name} · hardware ${data.device_id}` });
       if (auditError) console.error("Could not record tank registration audit:", auditError);
       return json({ id: data.id, name: data.name, site: data.site, rearingStartDate: data.rearing_start_date, deviceId: data.device_id }, 201);
+    }
+
+    const monitoringPeriod = action.match(/^\/v1\/tanks\/([^/]+)\/monitoring-period$/);
+    if (monitoringPeriod && request.method === "PUT") {
+      if (!["admin", "manager", "operator"].includes(profile.role)) return json({ error: "Forbidden." }, 403);
+      const body = await readJson(request);
+      if (!isDate(body.startDate) || !isDate(body.endDate) || body.startDate > body.endDate) {
+        return json({ error: "Provide a valid monitoring period." }, 400);
+      }
+      const tankId = decodeURIComponent(monitoringPeriod[1]);
+      const { data: tank, error: tankError } = await admin.from("tanks").select("*").eq("id", tankId).maybeSingle();
+      if (tankError) return serverError(tankError);
+      if (!tank) return json({ error: "Tank not found." }, 404);
+      if (profile.role === "manager" && !siteVariants(profile.site).includes(tank.site)) return json({ error: "Forbidden." }, 403);
+      const { data, error } = await admin.from("tanks")
+        .update({ monitoring_start_date: body.startDate, monitoring_end_date: body.endDate })
+        .eq("id", tankId).select().single();
+      if (error) return serverError(error);
+      return json({ id: data.id, name: data.name, site: data.site, deviceId: data.device_id,
+        rearingStartDate: data.rearing_start_date, monitoringStartDate: data.monitoring_start_date, monitoringEndDate: data.monitoring_end_date });
     }
 
     if (action === "/v1/readings" && request.method === "GET") {
@@ -1131,6 +1193,48 @@ Deno.serve(async (request) => {
       }).select().single();
       if (error) return json({ error: error.message }, 400);
       return json({ id: data.id, tankId: data.tank_id, parameter: data.parameter, standard: data.standard, before: data.before_value, after: data.after_value, date: data.date, user: data.user_name, nextDue: data.next_due }, 201);
+    }
+
+    if (action === "/v1/device-commands" && ["GET", "POST"].includes(request.method)) {
+      if (!["manager", "admin"].includes(profile.role)) return json({ error: "Forbidden." }, 403);
+      const mapCommand = (row: Record<string, unknown>) => ({
+        id: row.id, tankId: row.tank_id, type: row.type, value: row.value, status: row.status,
+        message: row.message ?? null, requestedBy: row.requested_by, createdAt: row.created_at,
+        completedAt: row.completed_at ?? null,
+      });
+      const tankId = request.method === "GET" ? url.searchParams.get("tank_id") : null;
+      if (request.method === "GET") {
+        if (!tankId) return json({ error: "tank_id is required." }, 400);
+        const { data: tank, error: tankError } = await admin.from("tanks").select("site").eq("id", tankId).maybeSingle();
+        if (tankError) return serverError(tankError);
+        if (!tank) return json({ error: "Tank not found." }, 404);
+        if (profile.role !== "admin" && !siteVariants(profile.site).includes(tank.site)) return json({ error: "Forbidden." }, 403);
+        const { data, error } = await admin.from("device_commands").select("*")
+          .eq("tank_id", tankId).order("created_at", { ascending: false }).limit(20);
+        if (error) return serverError(error);
+        return json(data?.map(mapCommand));
+      }
+      const body = await readJson(request);
+      const types = ["do_calibrate_zero", "do_calibrate_100", "do_salinity"];
+      if (!isText(body.tankId, 200) || !types.includes(body.type) ||
+          (body.type === "do_salinity" && (!isNumber(body.value) || !Number.isInteger(body.value) || body.value < 0 || body.value > 65535))) {
+        return json({ error: "Provide a valid tank and command." }, 400);
+      }
+      const { data: tank, error: tankError } = await admin.from("tanks").select("id,site,device_id").eq("id", body.tankId).maybeSingle();
+      if (tankError) return serverError(tankError);
+      if (!tank) return json({ error: "Tank not found." }, 404);
+      if (profile.role !== "admin" && !siteVariants(profile.site).includes(tank.site)) return json({ error: "Forbidden." }, 403);
+      const { data: open, error: openError } = await admin.from("device_commands").select("id")
+        .eq("device_id", tank.device_id).in("status", ["pending", "sent"])
+        .gte("created_at", new Date(Date.now() - 2 * 60 * 1000).toISOString()).limit(1);
+      if (openError) return serverError(openError);
+      if (open?.length) return json({ error: "A command is already waiting for this device." }, 409);
+      const { data, error } = await admin.from("device_commands").insert({
+        tank_id: tank.id, device_id: tank.device_id, type: body.type,
+        value: body.type === "do_salinity" ? body.value : null, requested_by: actor,
+      }).select().single();
+      if (error) return serverError(error);
+      return json(mapCommand(data), 201);
     }
 
     const calibrationComplete = action.match(/^\/v1\/calibrations\/([^/]+)\/complete$/);

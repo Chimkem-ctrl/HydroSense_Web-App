@@ -75,7 +75,6 @@ export const NAV_ITEMS = [
   { path: '/entries', label: 'Activity Logs', group: 'Records', roles: ROLE_ACCESS.entries },
   { path: '/calibration', label: 'Calibration', group: 'Records', roles: ROLE_ACCESS.calibration },
   { path: '/reports', label: 'Reports', group: 'Records', roles: ROLE_ACCESS.reports },
-  { path: '/validation', label: 'Validation', group: 'Records', roles: ROLE_ACCESS.validation },
   { path: '/admin/users', label: 'Users & Roles', group: 'Manage', roles: ROLE_ACCESS.users },
   { path: '/admin/logs', label: 'Audit & System Logs', group: 'Manage', roles: ROLE_ACCESS.logs },
   { path: '/profile', label: 'My Profile', group: 'Manage', roles: ROLE_ACCESS.profile },

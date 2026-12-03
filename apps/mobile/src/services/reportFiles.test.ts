@@ -24,6 +24,10 @@ function pdfContent(pdf: PDFDocument, pageIndex: number) {
     .map((stream) => new TextDecoder().decode(decodePDFRawStream(stream).decode())).join('\n');
 }
 
+function pdfText(value: string) {
+  return Array.from(new TextEncoder().encode(value), (byte) => byte.toString(16).padStart(2, '0')).join('').toUpperCase();
+}
+
 describe('mobile report files', () => {
   it('exports the selected filtered dataset and escapes spreadsheet formulas', () => {
     const report = buildReport(spec, {
@@ -84,7 +88,10 @@ describe('mobile report files', () => {
     expect(pdf.getPageCount()).toBeGreaterThan(0);
     expect(new TextDecoder().decode(file.bytes.slice(0, 5))).toBe('%PDF-');
     const content = pdf.getPages().map((_, index) => pdfContent(pdf, index)).join('\n');
-    expect(content).toContain('52656164696E677320696E2072616E6765202825206F662076616C69642072656164696E677329');
+    expect(content).toContain('5761746572205175616C697479205265706F7274');
+    expect(content).toContain('52656164696E677320696E2052616E6765');
+    expect(content).toContain('4F7065726174696F6E7320416E642044617461205175616C697479');
+    expect(content).toContain('52656164696E672053616D706C65');
     expect(pdf.getPages()[0].getWidth()).toBeCloseTo(595.28);
   });
 
@@ -93,14 +100,25 @@ describe('mobile report files', () => {
     const file = await createReportFile(report);
     const pdf = await PDFDocument.load(file.bytes);
     expect(pdf.getPageCount()).toBeGreaterThan(1);
-    const content = pdfContent(pdf, pdf.getPageCount() - 1);
-    expect(content).toContain('52656164696E677320696E2072616E6765');
+    const content = pdf.getPages().map((_, index) => pdfContent(pdf, index)).join('\n');
+    expect(content).toContain('52656164696E677320696E2052616E6765');
   });
 
   it('omits the chart when statistics are not selected', async () => {
     const file = await createReportFile(buildReport({ ...spec, sections: ['summary'] }, data));
     const pdf = await PDFDocument.load(file.bytes);
-    expect(pdfContent(pdf, 0)).not.toContain('52656164696E677320696E2072616E6765');
+    expect(pdfContent(pdf, 0)).not.toContain('52656164696E677320696E2052616E6765');
+  });
+
+  it('includes selected operational facts in the PDF without unselected sections', async () => {
+    const report = buildReport({ ...spec, sections: ['data-quality', 'activity', 'calibration', 'validation'] }, data);
+    const pdf = await PDFDocument.load((await createReportFile(report)).bytes);
+    const content = pdf.getPages().map((_, index) => pdfContent(pdf, index)).join('\n');
+    for (const label of ['Expected readings:', 'Activity logs:', 'Calibration:', 'Validation:']) {
+      expect(content).toContain(pdfText(label));
+    }
+    expect(content).not.toContain(pdfText('Reading Sample'));
+    expect(content).not.toContain(pdfText('Executive Summary'));
   });
 
   it('creates a readable XLSX with actual values as text, not formulas', async () => {

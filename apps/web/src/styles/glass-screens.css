@@ -154,8 +154,14 @@
 .trend-chart-guide-tooltip { position: absolute; right: 0; bottom: 100%; z-index: 20; width: min(280px, 100%); padding: 10px 12px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow); color: var(--text-primary); font-size: 12px; line-height: 1.5; visibility: hidden; }
 .trend-chart-guide:hover .trend-chart-guide-tooltip, .trend-chart-guide:focus-within .trend-chart-guide-tooltip { visibility: visible; }
 .trend-line-key { background: var(--trend-reading); }
-.trend-warning-key { background: var(--trend-warning); }
-.trend-critical-key { background: var(--trend-out-of-range); }
+.glass-shell[data-role='admin'] .trends-screen { --frequency-warning: #8d7dc5; --frequency-critical: #554893; }
+.glass-shell[data-role='manager'] .trends-screen { --frequency-warning: #55a1b5; --frequency-critical: #175b76; }
+.glass-shell[data-role='operator'] .trends-screen { --frequency-warning: #719be0; --frequency-critical: #254f99; }
+[data-theme='dark'] .glass-shell[data-role='admin'] .trends-screen { --frequency-warning: #b7a9e8; --frequency-critical: #7772b0; }
+[data-theme='dark'] .glass-shell[data-role='manager'] .trends-screen { --frequency-warning: #a4daef; --frequency-critical: #5bb8e0; }
+[data-theme='dark'] .glass-shell[data-role='operator'] .trends-screen { --frequency-warning: #b6d0ff; --frequency-critical: #6b9dff; }
+.trend-warning-key { background: var(--frequency-warning); }
+.trend-critical-key { background: var(--frequency-critical); }
 .trends-statistics-table { min-width: 1120px; table-layout: auto; }
 .trends-statistics-table th, .trends-statistics-table td { white-space: nowrap; vertical-align: middle; }
 .glass-screen .trends-statistics-table th, .glass-screen .trends-statistics-table td,

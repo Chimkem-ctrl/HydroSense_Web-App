@@ -42,8 +42,6 @@
 .profile-page .profile-options .check-row.is-selected { border-color: var(--accent); background: var(--accent-soft); }
 .profile-page .profile-alert-row { display: grid; gap: 6px; min-width: 0; }
 .profile-page .profile-alert-row p { margin: 0; }
-.profile-page .profile-actions { display: grid; gap: 8px; }
-.profile-page .profile-actions .button { width: 100%; }
 .profile-page .profile-details > .profile-security { align-items: center; padding-block: 8px; }
 .profile-page .profile-security .button { width: 100%; min-height: 32px; padding: 0 10px; border-radius: var(--radius-pill); font-size: 12px; cursor: pointer; transition: background-color 200ms ease, border-color 200ms ease; }
 .profile-page .profile-security p { margin: 6px 0 0; font-size: 12px; }
@@ -73,10 +71,6 @@
 .glass-shell .profile-page .profile-security .button:hover:not(:disabled), .glass-shell .profile-password-dialog .profile-password-submit:hover:not(:disabled) { background: #ffe0de; }
 [data-theme='dark'] .glass-shell .profile-page .profile-security .button, [data-theme='dark'] .glass-shell .profile-password-dialog .profile-password-submit { border-color: #d17777; background: #552b2d; color: #ffe2e2; }
 [data-theme='dark'] .glass-shell .profile-page .profile-security .button:hover:not(:disabled), [data-theme='dark'] .glass-shell .profile-password-dialog .profile-password-submit:hover:not(:disabled) { background: #693639; }
-.profile-page #device-maintenance { grid-column: 1 / -1; }
-.profile-page .profile-maintenance-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; gap: 16px; }
-.profile-page .profile-maintenance-fields .profile-actions { display: flex; flex-wrap: wrap; align-self: end; align-items: center; }
-.profile-page .profile-maintenance-fields .profile-actions .button { flex: 1 1 0; width: auto; height: 44px; min-height: 44px; }
 .profile-page .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .profile-page .settings-row-label { font-weight: 600; }
 .profile-page .toggle-switch { appearance: none; position: relative; flex: 0 0 auto; width: 48px; height: 28px; margin: 0; border: 1px solid var(--control-border); border-radius: var(--radius-pill); background: var(--surface); }
@@ -89,9 +83,6 @@
 }
 @media (max-width: 700px) {
   .profile-page .profile-groups { grid-template-columns: 1fr; }
-}
-@media (max-width: 720px) {
-  .profile-page .profile-details > .profile-contact { grid-template-columns: minmax(95px, 0.8fr) minmax(0, 1.2fr); }
 }
 @media (prefers-reduced-transparency: reduce) {
   .profile-page .profile-group, [data-theme='dark'] .profile-page .profile-group { background: var(--glass-bg-strong); }

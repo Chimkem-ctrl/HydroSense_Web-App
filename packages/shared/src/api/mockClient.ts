@@ -1,10 +1,10 @@
-import type { ActivityLog, AdvisoryRuleSettings, AlertItem, CalibrationLog, DashboardUser, ManualEntry, Tank, Threshold, ValidationTolerance } from '../types';
+import type { ActivityLog, AdvisoryRuleSettings, AlertItem, CalibrationLog, DashboardUser, DeviceCommand, DeviceCommandType, ManualEntry, Tank, Threshold, ValidationTolerance } from '../types';
 import { mapManualEntryToActivityLog } from '../activity';
 import { DEFAULT_ADVISORY_RULES, getAmmoniaAdvisory, getSalinityAdvisory } from '../rules/advisory';
 import { isValidMeasurement } from '../rules/reading';
 import { activityInHatchery, hatcheryId } from '../hatcheries';
 import { DEFAULT_VALIDATION_TOLERANCES } from '../validation';
-import { formatTankName } from '../format';
+import { formatTankName, isValidManilaDateRange } from '../format';
 import {
   mockAdvisoryStates,
   mockAlertResponses,
@@ -24,7 +24,7 @@ import type { AcknowledgeAlertInput, CreateCalibrationInput, HardwareDevice, Hyd
 const clone = <T>(value: T): T => structuredClone(value);
 
 export class MockApiClient implements HydroSenseApi {
-  private tanks = clone(mockTanks);
+  private tanks: Tank[] = clone(mockTanks);
   private devices = clone(mockDevices);
   private hardware = mockTanks.map((tank) => ({ deviceId: tank.deviceId, name: tank.deviceId }));
   private readings = clone(mockReadings);
@@ -34,6 +34,7 @@ export class MockApiClient implements HydroSenseApi {
   private entries = clone(mockManualEntries);
   private activityLogs = clone(mockManualEntries.map(mapManualEntryToActivityLog));
   private calibrations = clone(mockCalibrationLogs);
+  private deviceCommands: DeviceCommand[] = [];
   private thresholds = clone(mockThresholds);
   private advisorySettings = clone(DEFAULT_ADVISORY_RULES);
   private tolerances = clone(DEFAULT_VALIDATION_TOLERANCES);
@@ -55,6 +56,14 @@ export class MockApiClient implements HydroSenseApi {
     return { ...device, available: true };
   }
   async listTanks() { return clone(this.tanks.map((tank) => ({ ...tank, name: formatTankName(tank.name) }))); }
+  async updateMonitoringPeriod(tankId: string, startDate: string, endDate: string) {
+    if (!isValidManilaDateRange(startDate, endDate)) throw new Error('Enter a valid monitoring period.');
+    const tank = this.tanks.find((item) => item.id === tankId);
+    if (!tank) throw new Error('Tank not found.');
+    tank.monitoringStartDate = startDate;
+    tank.monitoringEndDate = endDate;
+    return clone({ ...tank, name: formatTankName(tank.name) });
+  }
   async createTank(input: Omit<Tank, 'id'>, changedBy: string) {
     if (!input.name.trim() || !input.site.trim() || !input.deviceId.trim() || Number.isNaN(Date.parse(`${input.rearingStartDate}T00:00:00+08:00`))) {
       throw new Error('Tank name, site, rearing date and hardware ID are required.');
@@ -290,6 +299,16 @@ export class MockApiClient implements HydroSenseApi {
     log.completedBy = changedBy;
     this.recordAudit(changedBy, 'Calibration schedule completed', id);
     return clone(log);
+  }
+  async listDeviceCommands(tankId: string) { return clone(this.deviceCommands.filter((item) => item.tankId === tankId)); }
+  async sendDeviceCommand(command: { tankId: string; type: DeviceCommandType; value?: number }) {
+    const created: DeviceCommand = {
+      id: `cmd-${Date.now()}`, tankId: command.tankId, type: command.type, value: command.value ?? null,
+      status: 'done', message: 'Simulated command completed.', requestedBy: 'Mock user',
+      createdAt: new Date().toISOString(), completedAt: new Date().toISOString(),
+    };
+    this.deviceCommands.unshift(created);
+    return clone(created);
   }
   async listValidationRows() { return clone(mockValidationRows); }
   async getValidationTolerances() { return clone(this.tolerances); }

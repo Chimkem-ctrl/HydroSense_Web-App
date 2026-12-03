@@ -11,7 +11,6 @@ import {
   Database,
   FileDown,
   FlaskConical,
-  Gauge,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -46,7 +45,6 @@ const icons: Record<string, LucideIcon> = {
   '/entries': Beaker,
   '/calibration': FlaskConical,
   '/reports': FileDown,
-  '/validation': Gauge,
   '/settings/thresholds': Settings,
   '/settings': Settings,
   '/admin/users': Users,
@@ -179,15 +177,26 @@ export function AppShell() {
   }, [accountMenuOpen]);
 
   const visibleItems = NAV_ITEMS.filter((item) => canAccessRole(role, item.roles));
-  const openAlerts = (alerts.data ?? []).filter((alert) => alert.status === 'open' && tanks.some((tank) => tank.id === alert.tankId));
+  const openAlerts = (alerts.data ?? [])
+    .filter((alert) => alert.status === 'open' && tanks.some((tank) => tank.id === alert.tankId))
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   const criticalAlerts = openAlerts.filter((alert) => alert.severity === 'critical');
-  const unreadAlertNotifications = alertNotifications.data ?? [];
+  const unreadAlertNotifications = [...(alertNotifications.data ?? [])]
+    .sort((a, b) => (Date.parse(b.observedAt) || 0) - (Date.parse(a.observedAt) || 0));
   const nextAlertNotification = unreadAlertNotifications[0];
   const notifiedAlertIds = new Set(unreadAlertNotifications.map((notification) => notification.alertId));
   const otherOpenAlerts = openAlerts.filter((alert) => !notifiedAlertIds.has(alert.id));
-  const pendingCount = role === 'admin' ? (pendingRequests.data ?? []).filter((request) => hatchery === 'all' || Boolean(request.hatcheryId && hatcheryId(request.hatcheryId) === hatchery)).length : 0;
+  const visiblePendingRequests = role === 'admin' ? (pendingRequests.data ?? []).filter((request) => hatchery === 'all' || Boolean(request.hatcheryId && hatcheryId(request.hatcheryId) === hatchery)) : [];
+  const pendingCount = visiblePendingRequests.length;
+  const newestPendingTime = visiblePendingRequests.reduce((newest, request) => (Date.parse(request.createdAt) || 0) > (Date.parse(newest) || 0) ? request.createdAt : newest, '');
   const alertCount = openAlerts.length + pendingCount;
   const visibleExportNotifications = exportNotifications.filter((notification) => notification.userId === user.id);
+  const orderedNotifications = [
+    ...unreadAlertNotifications.map((item) => ({ kind: 'alertNotification' as const, item, time: item.observedAt })),
+    ...otherOpenAlerts.map((item) => ({ kind: 'openAlert' as const, item, time: item.createdAt })),
+    ...visibleExportNotifications.map((item) => ({ kind: 'export' as const, item, time: item.createdAt })),
+    ...(pendingCount > 0 ? [{ kind: 'pending' as const, item: pendingCount, time: newestPendingTime }] : []),
+  ].sort((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0));
   const notificationCount = otherOpenAlerts.length + pendingCount + unreadAlertNotifications.length + visibleExportNotifications.length;
   const unreadMessages = (chatThreads.data ?? []).reduce((total, thread) => total + thread.unreadCount, 0);
   const alertLabel = `${alertCount} open ${alertCount === 1 ? 'alert' : 'alerts'}${role === 'admin' && pendingRequests.isError
@@ -237,16 +246,6 @@ export function AppShell() {
 
       <div className="main-area">
         {criticalAlerts.length > 0 && <CriticalAlertModal alerts={criticalAlerts} tanks={tanks} onView={setTankId} />}
-        {nextAlertNotification && <section className="web-alert-banner" role="alert">
-          <AlertTriangle size={20} aria-hidden="true" />
-          <div>
-            <strong>{nextAlertNotification.delayed ? 'Delayed ' : ''}{nextAlertNotification.severity} alert: {formatMeasuredParameterLabel(nextAlertNotification.parameter)} {nextAlertNotification.value}</strong>
-            <p>{allTanks.data?.find((tank) => tank.id === nextAlertNotification.tankId)?.name ?? 'Tank unavailable'} · {nextAlertNotification.threshold} · {formatManilaDateTime(nextAlertNotification.observedAt)} PHT</p>
-            <Link to="/alerts" state={nextAlertNotification.delayed ? { showResolvedAlerts: true } : { showOpenAlerts: true }} onClick={() => selectAlertTank(nextAlertNotification.tankId)}>View alert</Link>
-            {dismissAlertNotification.isError && <p>Could not dismiss this notification. Please try again.</p>}
-          </div>
-          <button type="button" className="icon-button" aria-label="Dismiss alert notification" disabled={dismissAlertNotification.isPending} onClick={() => dismissAlertNotification.mutate(nextAlertNotification.id)}><X size={18} /></button>
-        </section>}
         <main className="page-content glass-screen">
           <div className="page-controls" aria-label="Dashboard controls">
             <button type="button" className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19} /></button>
@@ -267,26 +266,31 @@ export function AppShell() {
                 <div className="notification-popover-head"><strong>Notifications</strong><span>{notificationCount} current</span></div>
                 <ul className="notification-list">
                   {alertNotifications.isError && <li className="notification-empty">Alert notifications could not be loaded. <button type="button" onClick={() => void alertNotifications.refetch()}>Retry</button></li>}
-                  {unreadAlertNotifications.map((notification) => (
-                    <li key={notification.id}><Link to="/alerts" state={notification.delayed ? { showResolvedAlerts: true } : { showOpenAlerts: true }} className="notification-item" onClick={() => selectAlertTank(notification.tankId)}>
+                  {orderedNotifications.map((entry) => {
+                    if (entry.kind === 'alertNotification') {
+                      const notification = entry.item;
+                      return <li key={`notification-${notification.id}`}><Link to="/alerts" state={notification.delayed ? { showResolvedAlerts: true } : { showOpenAlerts: true }} className="notification-item" onClick={() => selectAlertTank(notification.tankId)}>
                       <AlertTriangle size={18} className={`notification-icon notification-icon-${notification.severity}`} aria-hidden="true" />
                       <span><strong>{notification.delayed ? 'Delayed ' : ''}{formatMeasuredParameterLabel(notification.parameter)} {notification.severity}</strong><small>{allTanks.data?.find((tank) => tank.id === notification.tankId)?.name ?? 'Tank unavailable'} · {notification.value} · {notification.threshold} · {formatManilaDateTime(notification.observedAt)} PHT</small></span>
-                    </Link></li>
-                  ))}
-                  {visibleExportNotifications.map((notification) => (
-                    <li key={notification.id} className="notification-item notification-export">
+                    </Link></li>;
+                    }
+                    if (entry.kind === 'export') {
+                      const notification = entry.item;
+                      return <li key={`export-${notification.id}`} className="notification-item notification-export">
                       <FileDown size={18} className="notification-icon notification-icon-info" aria-hidden="true" />
                       <span><strong>Activity logs exported.</strong><small>{formatManilaDateTime(notification.createdAt)} PHT</small></span>
                       <button type="button" className="notification-dismiss" aria-label="Dismiss activity logs export notification" onClick={() => setExportNotifications((current) => current.filter((item) => item.id !== notification.id))}><X size={16} aria-hidden="true" /></button>
-                    </li>
-                  ))}
-                  {pendingCount > 0 && <li><Link to="/admin/users" className="notification-item"><UserRound size={18} className="notification-icon notification-icon-info" aria-hidden="true" /><span><strong>{pendingCount} pending account {pendingCount === 1 ? 'request' : 'requests'}</strong><small>Review in Users &amp; Roles</small></span></Link></li>}
-                  {otherOpenAlerts.map((alert) => (
-                    <li key={alert.id}><Link to="/alerts" className="notification-item">
+                    </li>;
+                    }
+                    if (entry.kind === 'pending') {
+                      return <li key="pending-requests"><Link to="/admin/users" className="notification-item"><UserRound size={18} className="notification-icon notification-icon-info" aria-hidden="true" /><span><strong>{pendingCount} pending account {pendingCount === 1 ? 'request' : 'requests'}</strong><small>Review in Users &amp; Roles</small></span></Link></li>;
+                    }
+                    const alert = entry.item;
+                    return <li key={`alert-${alert.id}`}><Link to="/alerts" className="notification-item">
                       <AlertTriangle size={18} className={`notification-icon notification-icon-${alert.severity}`} aria-hidden="true" />
                       <span><strong>{formatMeasuredParameterLabel(alert.parameter)} {alert.severity}</strong><small>{alert.value} · {alert.threshold} · {formatManilaDateTime(alert.createdAt)}</small></span>
-                    </Link></li>
-                  ))}
+                    </Link></li>;
+                  })}
                   {notificationCount === 0 && <li className="notification-empty">No current notifications.</li>}
                 </ul>
                 <Link to="/alerts" className="notification-view-all">View all</Link>
@@ -306,6 +310,16 @@ export function AppShell() {
               </div>}
             </div>
           </div>
+          {nextAlertNotification && <section className="web-alert-banner" role="alert">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <div>
+              <strong>{nextAlertNotification.delayed ? 'Delayed ' : ''}{nextAlertNotification.severity} alert: {formatMeasuredParameterLabel(nextAlertNotification.parameter)} {nextAlertNotification.value}</strong>
+              <p>{allTanks.data?.find((tank) => tank.id === nextAlertNotification.tankId)?.name ?? 'Tank unavailable'} · {nextAlertNotification.threshold} · {formatManilaDateTime(nextAlertNotification.observedAt)} PHT</p>
+              {dismissAlertNotification.isError && <p>Could not dismiss this notification. Please try again.</p>}
+            </div>
+            <Link to="/alerts" state={nextAlertNotification.delayed ? { showResolvedAlerts: true } : { showOpenAlerts: true }} onClick={() => selectAlertTank(nextAlertNotification.tankId)}>View Alerts</Link>
+            <button type="button" className="icon-button" aria-label="Dismiss alert notification" disabled={dismissAlertNotification.isPending} onClick={() => dismissAlertNotification.mutate(nextAlertNotification.id)}><X size={18} /></button>
+          </section>}
           <div className="page-view">
             {role !== 'admin' && site.isError && <p className="state-error" role="alert">Hatchery assignment could not be loaded. <button type="button" className="button" onClick={() => void site.refetch()}>Retry</button></p>}
             {role !== 'admin' && site.isSuccess && !site.data?.trim() && <p className="state-error" role="status">Hatchery assignment unavailable. Contact an administrator.</p>}

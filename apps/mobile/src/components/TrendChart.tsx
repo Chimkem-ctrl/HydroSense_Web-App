@@ -51,6 +51,6 @@ export function TrendChart({ readings, parameter, expanded = false }: { readings
       {paths.map((value, index) => <Path key={`line-${index}`} d={value} fill="none" stroke={colors.teal} strokeWidth={2} />)}
       {points.map((point, index) => <Circle key={`${point.timestamp}-${index}`} cx={x(point.timestamp)} cy={y(point.value)} r={3} fill={(parameter.safeMin !== undefined && point.value < parameter.safeMin) || (parameter.safeMax !== undefined && point.value > parameter.safeMax) ? colors.critical : colors.teal} />)}
     </Svg>
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: uiScale.spacing[2] }}><Text style={{ color: colors.muted, fontSize: uiScale.type.caption, flexShrink: 1 }}>{formatTick(first)}</Text><Text style={{ color: colors.muted, fontSize: uiScale.type.caption, flexShrink: 1, textAlign: 'right' }}>{formatTick(last)} PHT</Text></View>
+    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: uiScale.spacing[2] }}><Text style={{ color: colors.muted, fontSize: 13, flexShrink: 1 }}>{formatTick(first)}</Text><Text style={{ color: colors.muted, fontSize: 13, flexShrink: 1, textAlign: 'right' }}>{formatTick(last)} PHT</Text></View>
   </View>;
 }

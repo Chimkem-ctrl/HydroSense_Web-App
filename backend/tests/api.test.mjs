@@ -16,7 +16,7 @@ function setup(role = 'admin', status = 'approved') {
     { id: 'member', first_name: 'John', last_name: 'Smith', email: 'john@example.test', role: 'operator', status: 'approved', site: 'site', active: true, last_active: 'today' },
     { id: 'other-admin', first_name: 'Other', last_name: 'Admin', email: 'other@example.test', role: 'admin', status: 'approved', active: true },
   ];
-  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], hardware_inventory: [], push_devices: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], web_alert_notifications: [], alert_responses: [], device_statuses: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
+  const tables = { profiles, tanks: [{ id: 'tank', device_id: 'node', site: 'Camiguin, Sagay Multispecies Hatchery' }], hardware_inventory: [], push_devices: [], thresholds: [{ parameter: 'temperature', min_value: 26, max_value: 30 }, { parameter: 'do', min_value: 4, max_value: null }, { parameter: 'ph', min_value: 6, max_value: 8 }], alerts: [], web_alert_notifications: [], alert_responses: [], device_statuses: [], device_commands: [], audit_logs: [], manual_entries: [], activity_logs: [], calibration_logs: [], validation_rows: [], readings: [], reports: [], advisory_settings: [{ id: true, salinity_watch_temperature_c: 31, salinity_high_temperature_c: 32, ammonia_watch_temperature_c: 31, ammonia_high_ph: 7.8 }] };
   const failures = {};
   const uploads = [];
   const inserts = [];
@@ -95,6 +95,7 @@ function setup(role = 'admin', status = 'approved') {
         is(field, value) { rows = rows.filter((row) => value === null ? row[field] == null : row[field] === value); return this; },
         in(field, values) { rows = rows.filter((row) => values.includes(row[field])); return this; },
         gte(field, value) { rows = rows.filter((row) => row[field] >= value); return this; },
+        lt(field, value) { rows = rows.filter((row) => row[field] < value); return this; },
         lte(field, value) { rows = rows.filter((row) => row[field] <= value); return this; },
         not(field, operator, value) { assert.equal(operator, 'is'); rows = rows.filter((row) => row[field] !== value && row[field] !== undefined); return this; },
         delete() { deleting = true; return this; },
@@ -213,6 +214,45 @@ function setup(role = 'admin', status = 'approved') {
     })),
   };
 }
+
+test('monitoring periods persist separately and validate roles, dates and manager scope', async () => {
+  for (const role of ['operator', 'manager', 'admin']) {
+    const app = setup(role);
+    app.tables.tanks[0].rearing_start_date = '2025-01-01';
+    const response = await app.request('/v1/tanks/tank/monitoring-period', 'PUT', { startDate: '2026-11-10', endDate: '2026-11-30' });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).monitoringEndDate, '2026-11-30');
+    assert.equal(app.tables.tanks[0].rearing_start_date, '2025-01-01');
+    const list = await app.request('/v1/tanks');
+    assert.equal((await list.json())[0].monitoringStartDate, '2026-11-10');
+    assert.equal((await app.request('/v1/tanks/tank/monitoring-period', 'PUT', { startDate: '2026-11-30', endDate: '2026-11-10' })).status, 400);
+    assert.equal((await app.request('/v1/tanks/tank/monitoring-period', 'PUT', { startDate: '2026-02-30', endDate: '2026-03-01' })).status, 400);
+  }
+  const manager = setup('manager');
+  manager.tables.tanks[0].site = 'other hatchery';
+  assert.equal((await manager.request('/v1/tanks/tank/monitoring-period', 'PUT', { startDate: '2026-11-10', endDate: '2026-11-30' })).status, 403);
+  for (const app of [setup('operator', 'pending'), setup('viewer')]) {
+    assert.equal((await app.request('/v1/tanks/tank/monitoring-period', 'PUT', { startDate: '2026-11-10', endDate: '2026-11-30' })).status, 403);
+  }
+});
+
+test('device command history is limited to the manager hatchery', async () => {
+  const app = setup('manager');
+  app.tables.tanks.push({ id: 'other', device_id: 'other-node', site: 'Benoni' });
+  app.tables.device_commands.push({ id: 'command', tank_id: 'tank', type: 'do_calibrate_zero', status: 'done' });
+  assert.equal((await app.request('/v1/device-commands?tank_id=other')).status, 403);
+  assert.equal((await app.request('/v1/device-commands?tank_id=missing')).status, 404);
+  const response = await app.request('/v1/device-commands?tank_id=tank');
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).length, 1);
+});
+
+test('device command polling reports expiration failures', async () => {
+  const app = setup();
+  app.failures.device_commands = 'database unavailable';
+  const response = await app.hardwareRequest('/v1/hardware/commands', { deviceId: 'node' });
+  assert.equal(response.status, 500);
+});
 
 test('live samples authenticate, broadcast, and preserve transaction decisions', async () => {
   const app = setup();
@@ -410,8 +450,8 @@ test('push dispatch requires its separate dispatcher key', async () => {
 test('signup requests email verification and stores profile metadata for the auth trigger', async () => {
   const app = setup();
   const signupBody = {
-    firstName: 'Jane', lastName: 'Smith', email: 'jane@example.test', password: 'password123', employeeId: '123',
-    phone: '+639123456789', emergencyContactName: 'John', emergencyContactPhone: '+639123456789',
+    firstName: 'Jane', lastName: 'Smith', email: 'jane@example.test', password: 'password123',
+    phone: '+639123456789',
     hatcheryId: 'camiguin-sagay', requestedRole: 'manager', address: { country: 'PH', province: 'province', city: 'city', barangay: 'barangay', street: 'Main St' },
   };
   const response = await app.request('/v1/auth/signup', 'POST', signupBody);
@@ -424,11 +464,8 @@ test('signup requests email verification and stores profile metadata for the aut
   assert.deepEqual(JSON.parse(JSON.stringify(app.signupRequest.options.data)), {
     firstName: 'Jane',
     lastName: 'Smith',
-    employeeId: '123',
     phone: '+639123456789',
     address: 'Main St, Alangilan, Sagay, Camiguin, Philippines',
-    emergencyContactName: 'John',
-    emergencyContactPhone: '+639123456789',
     hatcheryId: 'camiguin-sagay',
     requestedRole: 'manager',
   });
@@ -441,6 +478,12 @@ test('signup requests email verification and stores profile metadata for the aut
   }
   for (const role of [undefined, '', 'superuser']) {
     assert.equal((await app.request('/v1/auth/signup', 'POST', { ...signupBody, requestedRole: role })).status, 400);
+  }
+  for (const phone of ['+639175550100', '09175550100']) {
+    assert.equal((await app.request('/v1/auth/signup', 'POST', { ...signupBody, phone, password: '12345678' })).status, 201);
+  }
+  for (const fields of [{ phone: '' }, { phone: '123' }, { phone: '-------' }, { phone: '12+3456789' }, { password: '1234567' }, { firstName: ' ' }]) {
+    assert.equal((await app.request('/v1/auth/signup', 'POST', { ...signupBody, ...fields })).status, 400);
   }
   assert.equal((await app.request('/v1/auth/signup', 'POST', {})).status, 400);
 });
@@ -1047,6 +1090,22 @@ test('deleting an approved user frees the email for a new pending signup', async
   assert.equal(response.status, 201);
   assert.equal((await response.json()).status, 'verify-email');
   assert.notEqual(app.authUsers.find((user) => user.email === body.email).id, originalId);
+  assert.equal(app.tables.profiles.find((user) => user.email === body.email).status, 'pending');
+});
+
+test('signing up again with a rejected email replaces the rejected account', async () => {
+  const app = setup();
+  app.failures.trackSignups = true;
+  const body = {
+    firstName: 'New', lastName: 'User', email: 'retry@example.test', password: 'password123',
+    phone: '+639123456789', hatcheryId: 'camiguin-sagay', requestedRole: 'operator',
+    address: { country: 'PH', province: 'province', city: 'city', barangay: 'barangay', street: 'Main St' },
+  };
+  assert.equal((await app.request('/v1/auth/signup', 'POST', body)).status, 201);
+  const rejectedId = app.authUsers.find((user) => user.email === body.email).id;
+  assert.equal((await app.request(`/v1/admin/pending-requests/${rejectedId}/reject`, 'PUT')).status, 200);
+  assert.equal((await app.request('/v1/auth/signup', 'POST', body)).status, 201);
+  assert.notEqual(app.authUsers.find((user) => user.email === body.email).id, rejectedId);
   assert.equal(app.tables.profiles.find((user) => user.email === body.email).status, 'pending');
 });
 

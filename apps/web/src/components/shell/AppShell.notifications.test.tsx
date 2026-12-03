@@ -1,11 +1,12 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { AlertNotification } from '@hydrosense/shared';
+import type { AlertItem, AlertNotification } from '@hydrosense/shared';
 
 const state = vi.hoisted(() => ({
   items: [] as AlertNotification[],
+  openAlerts: [] as AlertItem[],
   failDismiss: false,
   setTankId: vi.fn(),
   setHatchery: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock('../../app/data/hooks', async (importOriginal) => {
     ...actual,
     useTanks: () => ({ data: [{ id: 'tank-b', name: 'Tank B', site: 'camiguin-benoni' }] }),
     useDeviceStatuses: () => ({ data: [] }),
-    useOpenAlerts: () => ({ data: [] }),
+    useOpenAlerts: () => ({ data: state.openAlerts }),
     usePendingRequests: () => ({ data: [] }),
     useProfileSite: () => ({}),
   };
@@ -70,6 +71,7 @@ function renderShell(client: QueryClient) {
 
 beforeEach(() => {
   state.items = [];
+  state.openAlerts = [];
   state.failDismiss = false;
   state.connectionListener = null;
   state.setTankId.mockClear();
@@ -99,6 +101,24 @@ it('shows a delayed alert received after reconnect and preserves it when dismiss
   expect(state.items).toHaveLength(0);
 });
 
+it('shows the newest alert below the header and orders mixed alerts by event time', async () => {
+  state.items = [
+    { id: 'old', alertId: 'old-alert', tankId: 'tank-a', parameter: 'ph', value: 8, threshold: '7', severity: 'warning', delayed: false, observedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-04T00:00:00Z' },
+    { id: 'new', alertId: 'new-alert', tankId: 'tank-a', parameter: 'do', value: 2, threshold: '4', severity: 'warning', delayed: false, observedAt: '2026-01-03T00:00:00Z', createdAt: '2026-01-03T00:00:00Z' },
+  ];
+  state.openAlerts = [{ id: 'middle', tankId: 'tank-a', parameter: 'temperature', value: 32, threshold: '30', severity: 'warning', status: 'open', createdAt: '2026-01-02T00:00:00Z' }];
+  renderShell(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+  const banner = (await screen.findByText(/warning alert: DO 2/i)).closest<HTMLElement>('.web-alert-banner')!;
+  expect(within(banner).getByRole('link', { name: 'View Alerts' }).nextElementSibling).toBe(within(banner).getByRole('button', { name: 'Dismiss alert notification' }));
+  const header = document.querySelector('.page-controls')!;
+  expect(header.compareDocumentPosition(banner) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /unread alert notifications/i }));
+  const list = within(screen.getByRole('dialog', { name: 'Current notifications' })).getByRole('list');
+  expect(within(list).getAllByRole('listitem').map((item) => item.querySelector('strong')?.textContent)).toEqual([
+    'DO warning', 'Temperature warning', 'pH warning',
+  ]);
+});
+
 it('opens the delayed alert in its hatchery and resolved tab', async () => {
   state.items = [{
     id: 'notice', alertId: 'alert', tankId: 'tank-b', parameter: 'do', value: 2,
@@ -106,7 +126,7 @@ it('opens the delayed alert in its hatchery and resolved tab', async () => {
     observedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-02T00:00:00Z',
   }];
   renderShell(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
-  fireEvent.click(await screen.findByRole('link', { name: 'View alert' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'View Alerts' }));
   expect(state.setTankId).toHaveBeenCalledWith('tank-b');
   expect(state.setHatchery).toHaveBeenCalledWith('camiguin-benoni');
   expect(await screen.findByText('Resolved alerts')).toBeInTheDocument();
