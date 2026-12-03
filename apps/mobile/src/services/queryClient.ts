@@ -16,6 +16,7 @@ export const queryClient = new QueryClient({
 });
 
 queryClient.setQueryDefaults(['latest-reading'], { structuralSharing: shareLatestReading });
+queryClient.setQueryDefaults(['alerts'], { refetchOnWindowFocus: 'always' });
 
 export const queryPersister = createAsyncStoragePersister({
   storage: AsyncStorage,

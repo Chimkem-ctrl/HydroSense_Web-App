@@ -261,6 +261,20 @@ describe('account profile controls', () => {
     expect(state.alerts.map((item) => item.id)).toEqual(['old', 'new']);
   });
 
+  it('updates the badge and open notification panel when an alert is acknowledged remotely', () => {
+    state.panel = 'notifications';
+    state.alerts = [{ id: 'a', status: 'open', severity: 'critical', parameter: 'ph', value: '9', threshold: '8', createdAt: '2026-01-01T00:00:00Z' }];
+    let root = HeaderToolbar(props);
+    expect(elements(root, 'Pressable').some((item) => item.props.accessibilityLabel === '1 open alerts and pending requests')).toBe(true);
+    expect(elements(root, 'Text').some((item) => Children.toArray(item.props.children as ReactNode).join('') === 'pH critical')).toBe(true);
+    state.alerts[0] = { ...state.alerts[0], status: 'acknowledged' };
+    root = HeaderToolbar(props);
+    expect(elements(root, 'Pressable').some((item) => item.props.accessibilityLabel === '0 open alerts and pending requests')).toBe(true);
+    expect(elements(root, 'Text').some((item) => Children.toArray(item.props.children as ReactNode).join('') === 'pH critical')).toBe(false);
+    expect(elements(root, 'Text').some((item) => item.props.children === 'No current notifications.')).toBe(true);
+    expect(state.queryOptions.find((option) => option.queryKey[0] === 'alerts')?.refetchInterval).toBe(5000);
+  });
+
   it('positions both menus below the measured header, including wrapped content', () => {
     const root = HeaderToolbar(props);
     const header = elements(root, 'View').find((item) => typeof item.props.onLayout === 'function' && elements(item, 'Brand').length > 0);

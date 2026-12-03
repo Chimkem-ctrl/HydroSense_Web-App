@@ -97,11 +97,13 @@ export function useAlertNotifications() {
 }
 
 export function useOpenAlerts(tankId?: string) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ['alerts', tankId ?? 'all'],
-    queryFn: async () => (await api.listAlerts(tankId)).filter((alert) => alert.status === 'open'),
+    queryFn: () => api.listAlerts(tankId),
     refetchInterval: DATA_MODE === 'api' ? 5_000 : false,
+    refetchOnWindowFocus: true,
   });
+  return { ...query, allAlerts: query.data, data: query.data?.filter((alert) => alert.status === 'open') };
 }
 
 export function usePendingRequests(allowManager = false) {

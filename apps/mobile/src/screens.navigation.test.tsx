@@ -1,6 +1,7 @@
 import { Children, isValidElement } from 'react';
 import type { ReactElement, ReactNode } from 'react';
 import { toByteArray } from 'base64-js';
+import { formatManilaDateTime } from '@hydrosense/shared';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
@@ -25,6 +26,11 @@ const state = vi.hoisted(() => ({
   queryOptions: [] as Array<{ queryKey: unknown[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean; refetchInterval?: number | false }>,
   queryData: {} as Record<string, unknown>,
   queryLoading: {} as Record<string, boolean>,
+  responseData: {} as Record<string, Array<{ status: string; createdAt: string; createdBy: string }>>,
+  responseErrors: {} as Record<string, boolean>,
+  responseLoading: {} as Record<string, boolean>,
+  responseQueries: [] as Array<{ queryKey: string[]; refetchInterval: (query: { state: { data?: Array<{ status: string }> } }) => number | false }>,
+  refetchResponses: vi.fn(),
   listReadings: vi.fn(),
   shareAsync: vi.fn(),
   writeAsStringAsync: vi.fn(),
@@ -53,6 +59,15 @@ vi.mock('react-native-paper', () => ({ Dialog: { Title: 'DialogTitle', Content: 
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock('@react-navigation/bottom-tabs', () => ({ useBottomTabBarHeight: () => 0 }));
 vi.mock('@tanstack/react-query', () => ({
+  useQueries: ({ queries }: { queries: typeof state.responseQueries }) => {
+    state.responseQueries = queries;
+    return queries.map(({ queryKey }) => ({
+      data: state.responseData[queryKey[1]],
+      isPending: Boolean(state.responseLoading[queryKey[1]]),
+      isError: Boolean(state.responseErrors[queryKey[1]]),
+      refetch: state.refetchResponses,
+    }));
+  },
   useQuery: (options: { queryKey: string[]; queryFn: (context?: { signal: AbortSignal }) => Promise<unknown>; enabled?: boolean; refetchInterval?: number | false }) => {
     const { queryKey } = options;
     state.queryOptions.push(options);
@@ -120,6 +135,11 @@ beforeEach(() => {
   state.queryOptions = [];
   state.queryData = {};
   state.queryLoading = {};
+  state.responseData = {};
+  state.responseErrors = {};
+  state.responseLoading = {};
+  state.responseQueries = [];
+  state.refetchResponses.mockClear();
   state.selectedTank = null;
   state.additionalTanks = [];
   state.hatchery = 'all';
@@ -272,6 +292,66 @@ describe('monitoring and report views', () => {
     const tankLine = nodes.find((node) => node.type === 'Text' && Array.isArray(node.props.children) && node.props.children.includes(tank.name));
     expect(tankLine).toBeDefined();
     expect(tankLine?.props.children).not.toContain(tank.id);
+  });
+
+  it('shows acknowledgement names only for acknowledged or resolved alerts and updates the New filter', () => {
+    state.queryData.alerts = [
+      { ...alert, id: 'open', status: 'open', acknowledgedBy: 'Not yet' },
+      { ...alert, id: 'ack', status: 'acknowledged', acknowledgedBy: 'Alice' },
+      { ...alert, id: 'resolved', status: 'resolved', acknowledgedBy: 'Bob' },
+    ];
+    let nodes = elements(AlertsScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Alerts'>));
+    const text = nodes.filter((node) => node.type === 'Text').map((node) => Children.toArray(node.props.children as ReactNode).join(''));
+    expect(text).not.toContain('Acknowledged by Not yet');
+    expect(text).toContain('Acknowledged by Alice');
+    expect(text).not.toContain('Acknowledged by Bob');
+    expect(text).toContain('Resolved by —');
+    state.values[0] = 'open';
+    state.index = 0;
+    nodes = elements(AlertsScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Alerts'>));
+    expect(nodes.some((node) => node.type === 'Text' && node.props.children === 'New')).toBe(true);
+    state.queryData.alerts = [{ ...alert, id: 'open', status: 'acknowledged', acknowledgedBy: 'Alice' }];
+    state.index = 0;
+    nodes = elements(AlertsScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Alerts'>));
+    expect(nodes.some((node) => node.props.message === 'No alerts match these filters.')).toBe(true);
+    expect(state.queryOptions.find((option) => option.queryKey[0] === 'alerts')?.refetchInterval).toBe(5000);
+  });
+
+  it('shows cumulative timestamps and the resolver from response history', () => {
+    state.queryData.alerts = [
+      { ...alert, id: 'open', status: 'open' },
+      { ...alert, id: 'ack', status: 'acknowledged', acknowledgedBy: 'Alice' },
+      { ...alert, id: 'resolved', status: 'resolved', acknowledgedBy: 'Alice', acknowledgedAt: '2024-01-02T03:48:00Z' },
+    ];
+    state.responseData.resolved = [
+      { status: 'acknowledged', createdAt: '2024-01-02T02:48:00Z', createdBy: 'Alice' },
+      { status: 'resolved', createdAt: '2024-01-02T03:48:00Z', createdBy: 'Bob' },
+    ];
+    const nodes = elements(AlertsScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Alerts'>));
+    const text = nodes.filter((node) => node.type === 'Text').map((node) => Children.toArray(node.props.children as ReactNode).join(''));
+    expect(text.filter((value) => value.startsWith('Alert raised: '))).toHaveLength(3);
+    expect(text.filter((value) => value.startsWith('Acknowledged: '))).toHaveLength(2);
+    expect(text).toContain(`Acknowledged: ${formatManilaDateTime('2024-01-02T02:48:00Z')} PHT`);
+    expect(text).toContain(`Resolved: ${formatManilaDateTime('2024-01-02T03:48:00Z')} PHT`);
+    expect(text).toContain('Acknowledged by Alice');
+    expect(text).toContain('Resolved by Bob');
+    expect(state.responseQueries).toEqual([expect.objectContaining({ queryKey: ['alert-responses', 'resolved'] })]);
+    const interval = state.responseQueries[0].refetchInterval;
+    expect(interval({ state: { data: [] } })).toBe(5000);
+    expect(interval({ state: { data: state.responseData.resolved } })).toBe(false);
+  });
+
+  it('reports and retries unavailable resolution history without naming the acknowledger', () => {
+    state.queryData.alerts = [{ ...alert, id: 'resolved', status: 'resolved', acknowledgedBy: 'Alice' }];
+    state.responseErrors.resolved = true;
+    const nodes = elements(AlertsScreen(props as unknown as BottomTabScreenProps<MainTabParamList, 'Alerts'>));
+    const text = nodes.filter((node) => node.type === 'Text').map((node) => Children.toArray(node.props.children as ReactNode).join(''));
+    expect(text).toContain('Resolved: Unavailable');
+    expect(text).toContain('Resolved by Unavailable');
+    expect(text).not.toContain('Resolved by Alice');
+    const retry = nodes.find((node) => node.type === 'Button' && node.props.label === 'Retry response history')!;
+    (retry.props.onPress as () => void)();
+    expect(state.refetchResponses).toHaveBeenCalledOnce();
   });
 
   it('does not show ESP32 setup on Home', () => {

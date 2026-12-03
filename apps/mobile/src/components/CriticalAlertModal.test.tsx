@@ -8,12 +8,13 @@ const state = vi.hoisted(() => ({
   error: null as Error | null,
   mutate: vi.fn(),
   severity: 'critical' as 'critical' | 'warning',
+  status: 'open' as 'open' | 'acknowledged' | 'resolved',
 }));
 
 vi.mock('react-native', () => ({ Pressable: 'Pressable', Text: 'Text', View: 'View' }));
 vi.mock('lucide-react-native', () => ({ AlertTriangle: 'AlertTriangle' }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => ({ data: [{ id: 'alert', tankId: 'tank-uuid', status: 'open', severity: state.severity, parameter: 'ph', value: 3, createdAt: '2026-11-29T00:00:00Z' }] }),
+  useQuery: () => ({ data: [{ id: 'alert', tankId: 'tank-uuid', status: state.status, severity: state.severity, parameter: 'ph', value: 3, createdAt: '2026-11-29T00:00:00Z' }] }),
   useMutation: () => ({ mutate: state.mutate, isPending: false, isError: false }),
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
 }));
@@ -37,6 +38,7 @@ beforeEach(() => {
   state.loading = false;
   state.error = null;
   state.severity = 'critical';
+  state.status = 'open';
   state.mutate.mockClear();
 });
 
@@ -73,5 +75,11 @@ describe('critical alert banner', () => {
     expect(acknowledge).toBeDefined();
     (acknowledge?.props.onPress as () => void)();
     expect(state.mutate).toHaveBeenCalledWith('alert');
+  });
+
+  it.each(['acknowledged', 'resolved'] as const)('removes the visible alert when it becomes %s', (status) => {
+    expect(elements(CriticalAlertModal()).some((node) => node.type === 'Card')).toBe(true);
+    state.status = status;
+    expect(CriticalAlertModal()).toBeNull();
   });
 });

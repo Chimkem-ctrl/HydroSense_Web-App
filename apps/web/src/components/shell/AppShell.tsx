@@ -181,7 +181,8 @@ export function AppShell() {
     .filter((alert) => alert.status === 'open' && tanks.some((tank) => tank.id === alert.tankId))
     .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
   const criticalAlerts = openAlerts.filter((alert) => alert.severity === 'critical');
-  const unreadAlertNotifications = [...(alertNotifications.data ?? [])]
+  const openAlertIds = new Set((alerts.allAlerts ?? []).filter((alert) => alert.status === 'open').map((alert) => alert.id));
+  const unreadAlertNotifications = (alertNotifications.data ?? []).filter((notification) => openAlertIds.has(notification.alertId))
     .sort((a, b) => (Date.parse(b.observedAt) || 0) - (Date.parse(a.observedAt) || 0));
   const nextAlertNotification = unreadAlertNotifications[0];
   const notifiedAlertIds = new Set(unreadAlertNotifications.map((notification) => notification.alertId));
@@ -245,7 +246,7 @@ export function AppShell() {
       </aside>
 
       <div className="main-area">
-        {criticalAlerts.length > 0 && <CriticalAlertModal alerts={criticalAlerts} tanks={tanks} onView={setTankId} />}
+        <CriticalAlertModal alerts={criticalAlerts} tanks={tanks} onView={setTankId} />
         <main className="page-content glass-screen">
           <div className="page-controls" aria-label="Dashboard controls">
             <button type="button" className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMenuOpen(true)}><Menu size={19} /></button>

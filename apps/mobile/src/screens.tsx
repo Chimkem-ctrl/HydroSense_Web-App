@@ -6,7 +6,7 @@ import NetInfo from '@react-native-community/netinfo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Dialog, Portal } from 'react-native-paper';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, AlertCircle, AlertTriangle, CalendarDays, CheckCircle2, ChevronDown, ChevronRight, ChevronUp, ClipboardList, Clock3, CloudSun, Database, Droplets, Eye, FileDown, FileText, Info, ListFilter, MapPin, Maximize2, MessageCircle, MoreHorizontal, Plus, Printer, Trash2, UserRound, Users, Waves, Wifi } from 'lucide-react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
@@ -50,7 +50,7 @@ import {
   validateAcknowledgeNote,
   validateActivityLog,
 } from '@hydrosense/shared';
-import type { ActivityLog, ActivityLogKind, AlertItem, CalibrationLog, DeviceCommandType, MeasuredParameter, Reading, ReportModel, ReportSection, Tank, Threshold, TrendParameter } from '@hydrosense/shared';
+import type { ActivityLog, ActivityLogKind, AlertItem, AlertResponse, CalibrationLog, DeviceCommandType, MeasuredParameter, Reading, ReportModel, ReportSection, Tank, Threshold, TrendParameter } from '@hydrosense/shared';
 import type { MainTabParamList, RootStackParamList } from './navigation';
 import { api, getAccountProfile, getConfiguredThreshold, listConfiguredThresholds } from './services/client';
 import { canAccess } from './access';
@@ -495,6 +495,17 @@ export function AlertsScreen({ navigation }: Props<'Alerts'>) {
   const currentPage = Math.min(page, pageCount);
   const firstPage = Math.max(1, Math.min(currentPage - 1, pageCount - 2));
   const pageNumbers = Array.from({ length: Math.min(3, pageCount) }, (_, index) => firstPage + index);
+  const visibleRows = rows.slice((currentPage - 1) * 5, currentPage * 5);
+  const resolvedRows = visibleRows.filter((alert) => alert.status === 'resolved');
+  const resolvedResponses = useQueries({
+    queries: resolvedRows.map((alert) => ({
+      queryKey: ['alert-responses', alert.id],
+      queryFn: () => api.listAlertResponses(alert.id),
+      refetchInterval: (query: { state: { data?: AlertResponse[] } }) => query.state.data?.some((response) => response.status === 'resolved') ? false as const : 5000,
+      refetchOnMount: 'always' as const,
+    })),
+  });
+  const responsesByAlert = new Map(resolvedRows.map((alert, index) => [alert.id, resolvedResponses[index]]));
   useEffect(() => {
     setPage((current) => Math.min(current, pageCount));
   }, [pageCount]);
@@ -506,13 +517,18 @@ export function AlertsScreen({ navigation }: Props<'Alerts'>) {
         onSeverityChange={(value) => { if (severityFilter !== value) { setSeverityFilter(value); setPage(1); } }}
         onParameterChange={(value) => { if (parameterFilter !== value) { setParameterFilter(value); setPage(1); } }} />
       {query.isLoading || tanksLoading ? <StateMessage message="Loading alerts…" loading /> : tanksError ? <><StateMessage message={`Could not load tanks: ${tanksError.message}`} /><Button label="Retry tank list" secondary onPress={refetchTanks} /></> : query.isError ? <><StateMessage message={`Alert data could not be loaded: ${query.error.message}`} /><Button label="Retry alerts" secondary onPress={() => void query.refetch()} /></> : rows.length === 0 ? <StateMessage message={statusFilter === 'all' && severityFilter === 'all' && parameterFilter === null ? 'No alerts are recorded for the selected hatchery.' : 'No alerts match these filters.'} /> : <>
-      {rows.slice((currentPage - 1) * 5, currentPage * 5).map((alert) => {
+      {visibleRows.map((alert) => {
         const StatusIcon = alert.severity === 'critical' ? AlertCircle : AlertTriangle;
         const statusColor = alert.severity === 'critical' ? colors.critical : colors.warning;
         const parameter = alertParameterKey(alert.parameter);
         const parameterLabel = ['temperature', 'do', 'ph'].includes(parameter) ? alertParameterLabel(parameter) : formatMeasuredParameterLabel(alert.parameter);
         const statusLabel = alert.status === 'open' ? 'New' : alert.status === 'acknowledged' ? 'Acknowledged' : 'Resolved';
         const tone = alert.status === 'resolved' ? colors.normal : alert.status === 'acknowledged' ? colors.warning : null;
+        const history = responsesByAlert.get(alert.id);
+        const acknowledgement = history?.data?.find((response) => response.status === 'acknowledged');
+        const resolution = history?.data?.find((response) => response.status === 'resolved');
+        const historyState = history?.isPending ? 'Loading…' : history?.isError ? 'Unavailable' : null;
+        const displayTime = (value?: string) => value && Number.isFinite(Date.parse(value)) ? `${formatManilaDateTime(value)} PHT` : '—';
         return <View key={alert.id} style={{ minHeight: 64, padding: uiScale.spacing[3], borderWidth: 1, borderColor: tone ?? colors.border, borderRadius: uiScale.radius.control, backgroundColor: tone ? `${tone}1A` : colors.glassControl, gap: uiScale.spacing[2] }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: uiScale.spacing[2] }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: uiScale.spacing[2] }}><StatusIcon size={18} color={statusColor} /><Text style={{ color: colors.ink, fontSize: uiScale.type.body, fontWeight: '700', flexShrink: 1 }}>{parameterLabel}</Text></View>
@@ -526,7 +542,12 @@ export function AlertsScreen({ navigation }: Props<'Alerts'>) {
         <Text style={{ color: statusColor, fontWeight: '700' }}>{alert.severity === 'critical' ? 'Critical' : 'Warning'}{alert.delayed ? ' · Delayed' : ''}</Text>
         <Text style={{ color: colors.ink, lineHeight: 20 }}><Text style={{ color: colors.muted }}>Tank: </Text>{tanks.find((tank) => tank.id === alert.tankId)?.name ?? 'Unknown tank'}</Text>
         <Text style={{ color: colors.ink, lineHeight: 20 }}><Text style={{ color: colors.muted }}>Value: </Text>{alert.value}{'  '}<Text style={{ color: colors.muted }}>Threshold: </Text>{alert.threshold}</Text>
-        <Text style={{ color: colors.muted, lineHeight: 20 }}>{formatManilaDateTime(alert.createdAt)} PHT</Text>
+        <Text style={{ color: colors.muted, lineHeight: 20 }}>Alert raised: {displayTime(alert.createdAt)}</Text>
+        {alert.status !== 'open' && <Text style={{ color: colors.muted, lineHeight: 20 }}>Acknowledged: {historyState ?? displayTime(acknowledgement?.createdAt ?? alert.acknowledgedAt)}</Text>}
+        {alert.status === 'resolved' && <Text style={{ color: colors.muted, lineHeight: 20 }}>Resolved: {historyState ?? displayTime(resolution?.createdAt)}</Text>}
+        {alert.status === 'acknowledged' && alert.acknowledgedBy && <Text style={{ color: colors.muted, lineHeight: 20 }}>Acknowledged by {alert.acknowledgedBy}</Text>}
+        {alert.status === 'resolved' && <Text style={{ color: colors.muted, lineHeight: 20 }}>Resolved by {historyState ?? resolution?.createdBy ?? '—'}</Text>}
+        {history?.isError && <Button label="Retry response history" secondary onPress={() => void history.refetch()} />}
       </View>;
       })}
       {pageCount > 1 && <View style={{ alignItems: 'center', gap: uiScale.spacing[2], paddingTop: uiScale.spacing[3] }}>

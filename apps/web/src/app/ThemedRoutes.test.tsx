@@ -119,7 +119,7 @@ describe('themed dashboard routes', () => {
 
     fireEvent.click(await screen.findByRole('tab', { name: 'Acknowledged (0)' }));
     act(() => queryClient.setQueryData(['alerts', 'all'], [...alerts, { ...alerts[0], id: 'new-alert' }]));
-    const newDialog = await screen.findByRole('alertdialog', { name: 'Critical Alerts' });
+    const newDialog = await screen.findByRole('alertdialog', { name: 'Critical Alert' });
     fireEvent.click(within(newDialog).getByRole('link', { name: 'View on Alerts' }));
     expect(await screen.findByRole('tab', { name: 'Open (1)', selected: true })).toBeInTheDocument();
     expect(acknowledge).not.toHaveBeenCalled();
@@ -643,6 +643,7 @@ describe('themed dashboard routes', () => {
     expect(screen.getByText('Median time to acknowledge')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('tab', { name: 'Acknowledged (1)' }));
     expect(await screen.findByRole('columnheader', { name: 'Acknowledged at (PHT)' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Acknowledged by' })).toBeInTheDocument();
     const pagination = screen.getByRole('navigation', { name: 'Alert history pages' });
     expect(within(pagination).getByText('Page 1 of 1')).toHaveAttribute('aria-current', 'page');
     expect(within(pagination).getByRole('button', { name: 'Previous' })).toBeDisabled();
@@ -664,6 +665,25 @@ describe('themed dashboard routes', () => {
     fireEvent.click(within(resolveConfirmation).getByRole('button', { name: 'Confirm resolve' }));
     expect(await screen.findByRole('tab', { name: 'Acknowledged (0)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Resolved (1)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Resolved (1)' }));
+    expect(screen.getByRole('columnheader', { name: 'Resolved by' })).toBeInTheDocument();
+  });
+
+  it('hides acknowledgement columns for open alerts and removes a remotely acknowledged row', async () => {
+    const alert = { id: 'remote', tankId: 'tank-a', parameter: 'ph', value: 9, threshold: '8', severity: 'warning' as const, status: 'open' as const, createdAt: new Date().toISOString(), acknowledgedBy: 'Remote user' };
+    vi.spyOn(api, 'listAlerts').mockResolvedValue([alert]);
+    window.history.replaceState({}, '', '/alerts');
+    render(<App />);
+    expect(await screen.findByText('9 pH')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Acknowledged by' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Note' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Remote user')).not.toBeInTheDocument();
+    act(() => queryClient.setQueryData(['alerts', 'tank-a'], [{ ...alert, status: 'acknowledged' }]));
+    expect(await screen.findByRole('tab', { name: 'Open (0)' })).toBeInTheDocument();
+    expect(screen.queryByText('9 pH')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Acknowledged (1)' }));
+    expect(screen.getByRole('columnheader', { name: 'Acknowledged by' })).toBeInTheDocument();
+    expect(screen.getByText('Remote user')).toBeInTheDocument();
   });
 
   it('shows older alert history and changes the selected tank', async () => {
@@ -702,10 +722,50 @@ describe('themed dashboard routes', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('tab', { name: 'Acknowledged (3)' }));
     const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
-    expect(rows.map((row) => within(row).getAllByRole('cell')[1].textContent)).toEqual(['8.3 pH', '8.1 pH', '8.2 pH']);
-    expect(within(rows[0]).getAllByRole('cell')[0]).toHaveTextContent('—');
-    expect(rows[1].querySelector('time')).toHaveAttribute('datetime', olderAck);
-    expect(rows[2].querySelector('time')).toHaveAttribute('datetime', newestAck);
+    expect(rows.map((row) => within(row).getAllByRole('cell')[2].textContent)).toEqual(['8.3 pH', '8.1 pH', '8.2 pH']);
+    expect(within(rows[0]).getAllByRole('cell')[1]).toHaveTextContent('—');
+    expect(within(rows[1]).getAllByRole('cell')[1].querySelector('time')).toHaveAttribute('datetime', olderAck);
+    expect(within(rows[2]).getAllByRole('cell')[1].querySelector('time')).toHaveAttribute('datetime', newestAck);
+  });
+
+  it('shows cumulative alert timestamps and the actual resolver', async () => {
+    const base = { tankId: 'tank-a', parameter: 'ph', value: 9, threshold: '8', severity: 'warning' as const, createdAt: '2024-01-01T01:00:00.000Z' };
+    vi.spyOn(api, 'listAlerts').mockResolvedValue([
+      { ...base, id: 'open', status: 'open' },
+      { ...base, id: 'ack', status: 'acknowledged', acknowledgedBy: 'Alice', acknowledgedAt: '2024-01-01T02:00:00Z' },
+      { ...base, id: 'resolved', status: 'resolved', acknowledgedBy: 'Alice', acknowledgedAt: '2024-01-01T02:00:00Z' },
+    ]);
+    vi.spyOn(api, 'listAlertResponses').mockImplementation(async (id) => id === 'resolved' ? [
+      { id: 'ack-response', alertId: id, status: 'acknowledged', createdAt: '2024-01-01T02:00:00Z', createdBy: 'Alice', note: '' },
+      { id: 'resolved-response', alertId: id, status: 'resolved', createdAt: '2024-01-01T03:00:00Z', createdBy: 'Bob', note: 'Fixed' },
+    ] : []);
+    window.history.replaceState({}, '', '/alerts');
+    render(<App />);
+    expect(await screen.findByRole('columnheader', { name: 'Alert raised at (PHT)' })).toBeInTheDocument();
+    let row = within(screen.getByRole('table')).getAllByRole('row')[1];
+    expect(row.querySelectorAll('time')).toHaveLength(1);
+    expect(row.querySelector('time')).toHaveAttribute('datetime', base.createdAt);
+    fireEvent.click(screen.getByRole('tab', { name: 'Acknowledged (1)' }));
+    row = within(screen.getByRole('table')).getAllByRole('row')[1];
+    expect(Array.from(row.querySelectorAll('time')).map((time) => time.getAttribute('datetime'))).toEqual([base.createdAt, '2024-01-01T02:00:00.000Z']);
+    expect(within(row).getByText('Alice')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Resolved (1)' }));
+    expect(screen.getByRole('columnheader', { name: 'Resolved by' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Acknowledged by' })).not.toBeInTheDocument();
+    row = within(screen.getByRole('table')).getAllByRole('row')[1];
+    expect(await within(row).findByText('Bob')).toBeInTheDocument();
+    expect(Array.from(row.querySelectorAll('time')).map((time) => time.getAttribute('datetime'))).toEqual([base.createdAt, '2024-01-01T02:00:00.000Z', '2024-01-01T03:00:00.000Z']);
+  });
+
+  it('reports unavailable resolution history without substituting the acknowledger', async () => {
+    vi.spyOn(api, 'listAlerts').mockResolvedValue([{ id: 'resolved-error', tankId: 'tank-a', parameter: 'ph', value: 9, threshold: '8', severity: 'warning', status: 'resolved', createdAt: new Date().toISOString(), acknowledgedBy: 'Alice' }]);
+    vi.spyOn(api, 'listAlertResponses').mockRejectedValue(new Error('Network error'));
+    window.history.replaceState({}, '', '/alerts');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Resolved (1)' }));
+    expect(await screen.findByRole('button', { name: 'Retry response history' }, { timeout: 5000 })).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getAllByText('Unavailable')).toHaveLength(2);
+    expect(within(screen.getByRole('table')).queryByText('Alice')).not.toBeInTheDocument();
   });
 
   it('paginates alert history with arrows and resets when the page size changes', async () => {

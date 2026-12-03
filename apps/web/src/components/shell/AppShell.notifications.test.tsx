@@ -7,6 +7,7 @@ import type { AlertItem, AlertNotification } from '@hydrosense/shared';
 const state = vi.hoisted(() => ({
   items: [] as AlertNotification[],
   openAlerts: [] as AlertItem[],
+  allAlerts: [] as AlertItem[],
   failDismiss: false,
   setTankId: vi.fn(),
   setHatchery: vi.fn(),
@@ -48,7 +49,7 @@ vi.mock('../../app/data/hooks', async (importOriginal) => {
     ...actual,
     useTanks: () => ({ data: [{ id: 'tank-b', name: 'Tank B', site: 'camiguin-benoni' }] }),
     useDeviceStatuses: () => ({ data: [] }),
-    useOpenAlerts: () => ({ data: state.openAlerts }),
+    useOpenAlerts: () => ({ data: state.openAlerts, allAlerts: state.allAlerts }),
     usePendingRequests: () => ({ data: [] }),
     useProfileSite: () => ({}),
   };
@@ -72,6 +73,7 @@ function renderShell(client: QueryClient) {
 beforeEach(() => {
   state.items = [];
   state.openAlerts = [];
+  state.allAlerts = [];
   state.failDismiss = false;
   state.connectionListener = null;
   state.setTankId.mockClear();
@@ -80,6 +82,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 it('shows a delayed alert received after reconnect and preserves it when dismissal fails', async () => {
+  state.allAlerts = [{ id: 'alert', tankId: 'tank-b', parameter: 'ph', value: 9, threshold: '<8', severity: 'warning', status: 'open', createdAt: '2026-01-01T00:00:00Z' }];
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   renderShell(client);
   await waitFor(() => expect(client.getQueryState(['alert-notifications', 'user'])?.status).toBe('success'));
@@ -106,6 +109,7 @@ it('shows the newest alert below the header and orders mixed alerts by event tim
     { id: 'old', alertId: 'old-alert', tankId: 'tank-a', parameter: 'ph', value: 8, threshold: '7', severity: 'warning', delayed: false, observedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-04T00:00:00Z' },
     { id: 'new', alertId: 'new-alert', tankId: 'tank-a', parameter: 'do', value: 2, threshold: '4', severity: 'warning', delayed: false, observedAt: '2026-01-03T00:00:00Z', createdAt: '2026-01-03T00:00:00Z' },
   ];
+  state.allAlerts = state.items.map((item) => ({ id: item.alertId, tankId: item.tankId, parameter: item.parameter, value: item.value, threshold: item.threshold, severity: item.severity, status: 'open', createdAt: item.observedAt }));
   state.openAlerts = [{ id: 'middle', tankId: 'tank-a', parameter: 'temperature', value: 32, threshold: '30', severity: 'warning', status: 'open', createdAt: '2026-01-02T00:00:00Z' }];
   renderShell(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   const banner = (await screen.findByText(/warning alert: DO 2/i)).closest<HTMLElement>('.web-alert-banner')!;
@@ -125,9 +129,40 @@ it('opens the delayed alert in its hatchery and resolved tab', async () => {
     threshold: '>4', severity: 'critical', delayed: true,
     observedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-02T00:00:00Z',
   }];
+  state.allAlerts = [{ id: 'alert', tankId: 'tank-b', parameter: 'do', value: 2, threshold: '>4', severity: 'critical', status: 'open', createdAt: '2026-01-01T00:00:00Z' }];
   renderShell(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
   fireEvent.click(await screen.findByRole('link', { name: 'View Alerts' }));
   expect(state.setTankId).toHaveBeenCalledWith('tank-b');
   expect(state.setHatchery).toHaveBeenCalledWith('camiguin-benoni');
   expect(await screen.findByText('Resolved alerts')).toBeInTheDocument();
+});
+
+it('clears a closed alert from the bell, popover and visible critical dialog', async () => {
+  const alert: AlertItem = { id: 'alert', tankId: 'tank-a', parameter: 'ph', value: 9, threshold: '8', severity: 'critical', status: 'open', createdAt: '2026-01-01T00:00:00Z' };
+  state.openAlerts = [alert];
+  state.allAlerts = [alert];
+  state.items = [{ id: 'notice', alertId: alert.id, tankId: alert.tankId, parameter: alert.parameter, value: alert.value, threshold: alert.threshold, severity: alert.severity, delayed: false, observedAt: alert.createdAt, createdAt: alert.createdAt }];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = renderShell(client);
+  expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  fireEvent.click(await screen.findByRole('button', { name: /1 unread alert notification/ }));
+  expect(within(screen.getByRole('dialog', { name: 'Current notifications' })).getByText('pH critical')).toBeInTheDocument();
+  state.openAlerts = [];
+  state.allAlerts = [{ ...alert, status: 'acknowledged' }];
+  view.rerender(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/']}>
+    <Routes><Route element={<AppShell />}><Route index element={<div>Home</div>} /></Route></Routes>
+  </MemoryRouter></QueryClientProvider>);
+  expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: '0 open alerts' })).toHaveTextContent('0');
+  expect(within(screen.getByRole('dialog', { name: 'Current notifications' })).getByText('No current notifications.')).toBeInTheDocument();
+  expect(screen.queryByText(/critical alert: pH 9/i)).not.toBeInTheDocument();
+});
+
+it('does not show an unread notification when its alert is absent from the latest list', async () => {
+  state.items = [{ id: 'notice', alertId: 'missing', tankId: 'tank-a', parameter: 'ph', value: 9, threshold: '8', severity: 'warning', delayed: false, observedAt: '2026-01-01T00:00:00Z', createdAt: '2026-01-01T00:00:00Z' }];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderShell(client);
+  await waitFor(() => expect(client.getQueryState(['alert-notifications', 'user'])?.status).toBe('success'));
+  expect(screen.getByRole('button', { name: '0 open alerts' })).toHaveTextContent('0');
+  expect(screen.queryByText(/warning alert: pH 9/i)).not.toBeInTheDocument();
 });

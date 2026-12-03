@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
 import { can, formatManilaDateTime, formatMeasuredParameterLabel, resolveAlertWithActivityLog, validateAcknowledgeNote } from '@hydrosense/shared';
-import type { AlertItem } from '@hydrosense/shared';
+import type { AlertItem, AlertResponse } from '@hydrosense/shared';
 import { api } from '../app/api';
 import { DATA_MODE } from '../app/config';
 import { useRole } from '../app/auth/RoleContext';
@@ -33,9 +33,9 @@ function parameterUnit(parameter: string) {
   return name === 'Temperature' ? '°C' : name === 'DO' ? 'mg/L' : name === 'pH' ? 'pH' : '';
 }
 
-function acknowledgementTime(alert: AlertItem) {
-  const timestamp = alert.acknowledgedAt ? Date.parse(alert.acknowledgedAt) : NaN;
-  return Number.isFinite(timestamp) ? timestamp : null;
+function alertTime(value?: string) {
+  const timestamp = value ? Date.parse(value) : NaN;
+  return Number.isFinite(timestamp) ? <time dateTime={new Date(timestamp).toISOString()}>{formatManilaDateTime(new Date(timestamp))}</time> : '—';
 }
 
 export default function AlertsPage() {
@@ -111,6 +111,16 @@ export default function AlertsPage() {
   const alertsPageCount = Math.max(1, Math.ceil(items.length / alertsPageSize));
   const currentAlertsPage = Math.min(alertsPage, alertsPageCount - 1);
   const visibleAlerts = items.slice(currentAlertsPage * alertsPageSize, (currentAlertsPage + 1) * alertsPageSize);
+  const resolvedAlerts = visibleAlerts.filter((alert) => alert.status === 'resolved');
+  const resolvedResponses = useQueries({
+    queries: resolvedAlerts.map((alert) => ({
+      queryKey: ['alert-responses', alert.id],
+      queryFn: () => api.listAlertResponses(alert.id),
+      refetchInterval: DATA_MODE === 'api' ? (query: { state: { data?: AlertResponse[] } }) => query.state.data?.some((response) => response.status === 'resolved') ? false as const : 5_000 : false as const,
+      refetchOnMount: 'always' as const,
+    })),
+  });
+  const responsesByAlert = new Map(resolvedAlerts.map((alert, index) => [alert.id, resolvedResponses[index]]));
   const tankNames = new Map((tanks.data ?? []).map((tank) => [tank.id, tank.name]));
 
   useEffect(() => {
@@ -212,20 +222,24 @@ export default function AlertsPage() {
         </EmptyState> : (
           <>
             <div className="table-wrap alerts-history-table-wrap">
-              <table className="trends-alert-table alerts-history-table">
-                <thead><tr><th scope="col">{tab === 'acknowledged' ? 'Acknowledged at (PHT)' : 'Date and time (PHT)'}</th><th scope="col">pH</th><th scope="col">DO</th><th scope="col">Temp</th><th scope="col">Severity</th><th scope="col">Acknowledged by</th><th scope="col">Note</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
+              <table className="alerts-history-table" data-status={tab}>
+                <thead><tr><th scope="col">Alert raised at (PHT)</th>{tab !== 'open' && <th scope="col">Acknowledged at (PHT)</th>}{tab === 'resolved' && <th scope="col">Resolved at (PHT)</th>}<th scope="col">pH</th><th scope="col">DO</th><th scope="col">Temp</th><th scope="col">Severity</th>{tab !== 'open' && <><th scope="col">{tab === 'resolved' ? 'Resolved by' : 'Acknowledged by'}</th><th scope="col">Note</th></>}<th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>{visibleAlerts.map((alert) => {
                   const parameter = parameterName(alert.parameter);
-                  const time = tab === 'acknowledged' ? acknowledgementTime(alert) : Date.parse(alert.createdAt);
+                  const history = responsesByAlert.get(alert.id);
+                  const acknowledgement = history?.data?.find((response) => response.status === 'acknowledged');
+                  const resolution = history?.data?.find((response) => response.status === 'resolved');
+                  const historyState = history?.isPending ? 'Loading…' : history?.isError ? 'Unavailable' : null;
                   return (
                     <tr key={alert.id}>
-                      <td>{time !== null ? <time dateTime={new Date(time).toISOString()}>{formatManilaDateTime(new Date(time))}</time> : '—'}</td>
+                      <td>{alertTime(alert.createdAt)}</td>
+                      {tab !== 'open' && <td>{historyState ?? alertTime(acknowledgement?.createdAt ?? alert.acknowledgedAt)}</td>}
+                      {tab === 'resolved' && <td>{historyState ?? alertTime(resolution?.createdAt)}</td>}
                       <td>{parameter === 'pH' ? `${alert.value} pH` : '—'}</td>
                       <td>{parameter === 'DO' ? `${alert.value} mg/L` : '—'}</td>
                       <td>{parameter === 'Temperature' ? `${alert.value} °C` : '—'}</td>
                       <td><StatusBadge level={alert.severity === 'critical' ? 'critical' : 'warning'} label={alert.severity} />{alert.delayed && ' Delayed'}</td>
-                      <td>{alert.acknowledgedBy ?? '—'}</td>
-                      <td>{alert.note ?? '—'}</td>
+                      {tab !== 'open' && <><td>{tab === 'resolved' ? history?.isError ? <button type="button" onClick={() => void history.refetch()}>Retry response history</button> : historyState ?? resolution?.createdBy ?? '—' : alert.acknowledgedBy ?? '—'}</td><td>{alert.note ?? '—'}</td></>}
                       <td><button type="button" className="button" onClick={() => { setSelected(alert); setNote(''); setFormError(''); setResolveDialog(false); }}>View</button></td>
                     </tr>
                   );
