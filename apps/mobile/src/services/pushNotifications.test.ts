@@ -9,9 +9,11 @@ const mocks = vi.hoisted(() => ({
   saveStored: vi.fn(),
   register: vi.fn(),
   unregister: vi.fn(),
-  constants: { appOwnership: null as string | null, executionEnvironment: 'storeClient', expoConfig: { extra: { eas: { projectId: 'test-project' } } } },
+  isExpoGo: vi.fn(),
+  constants: { expoConfig: { extra: { eas: { projectId: 'test-project' } } } },
 }));
-vi.mock('expo-constants', () => ({ default: mocks.constants, AppOwnership: { Expo: 'expo' } }));
+vi.mock('expo', () => ({ isRunningInExpoGo: mocks.isExpoGo }));
+vi.mock('expo-constants', () => ({ default: mocks.constants }));
 vi.mock('expo-notifications', () => ({
   AndroidImportance: { HIGH: 4, NONE: 2 },
   getPermissionsAsync: mocks.permission,
@@ -25,7 +27,7 @@ vi.mock('./client', () => ({ registerPushDevice: mocks.register, unregisterPushD
 beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
-  mocks.constants.appOwnership = null;
+  mocks.isExpoGo.mockReturnValue(false);
   mocks.permission.mockResolvedValue({ status: 'granted' });
   mocks.channel.mockResolvedValue({ importance: 4 });
   mocks.token.mockResolvedValue({ data: 'ExpoPushToken[mock]' });
@@ -36,7 +38,7 @@ beforeEach(() => {
 });
 
 it('explains that Expo Go requires a native build without attempting channel setup', async () => {
-  mocks.constants.appOwnership = 'expo';
+  mocks.isExpoGo.mockReturnValue(true);
   const { registerAndroidPush, getPushErrorMessage, PushDevelopmentBuildRequiredError } = await import('./pushNotifications');
   await expect(registerAndroidPush(() => true)).rejects.toBeInstanceOf(PushDevelopmentBuildRequiredError);
   expect(getPushErrorMessage(new PushDevelopmentBuildRequiredError())).toContain('not Expo Go');

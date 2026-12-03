@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PropsWithChildren } from 'react';
-import { Animated, Easing, Image, ImageBackground, Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Animated, Easing, Image, Pressable, StatusBar, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -28,12 +28,13 @@ export default function SplashScreen({ disabled, onGetStarted }: { disabled: boo
   }, [opacity, reduceMotion]);
 
   return (
-    <ImageBackground
-      source={require('../../web/public/assets/images/deep-blue-ocean.jpg')}
-      resizeMode="cover"
-      style={styles.container}
-      imageStyle={styles.backgroundImage}
-    >
+    <View style={styles.container}>
+      <Image
+        source={require('../../web/public/assets/images/deep-blue-ocean.jpg')}
+        resizeMode="cover"
+        style={styles.backgroundImage}
+        accessible={false}
+      />
       <StatusBar barStyle="light-content" />
       <LinearGradient
         colors={[SPLASH_OVERLAY_TOP, SPLASH_OVERLAY_BOTTOM]}
@@ -81,7 +82,7 @@ export default function SplashScreen({ disabled, onGetStarted }: { disabled: boo
           </Pressable>
         </Animated.View>
       </SafeAreaView>
-    </ImageBackground>
+    </View>
   );
 }
 
@@ -99,7 +100,7 @@ export function SplashGate({ ready, hasUser, children }: PropsWithChildren<{ rea
 
 const createStyles = (width: number) => StyleSheet.create({
   container: { flex: 1, backgroundColor: '#0b1118' },
-  backgroundImage: { width: '100%', height: '100%', alignSelf: 'center' },
+  backgroundImage: StyleSheet.absoluteFill,
   overlay: StyleSheet.absoluteFill,
   scrim: StyleSheet.absoluteFill,
   safeArea: { flex: 1 },

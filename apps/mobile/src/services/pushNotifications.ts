@@ -1,4 +1,5 @@
-import Constants, { AppOwnership } from 'expo-constants';
+import { isRunningInExpoGo } from 'expo';
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { registerPushDevice, unregisterPushDevice } from './client';
@@ -39,8 +40,7 @@ export function onPushRegistered(listener: () => void): () => void {
 }
 
 export async function registerAndroidPush(isActive: () => boolean): Promise<void> {
-  // StoreClient also includes development builds; appOwnership specifically identifies Expo Go.
-  if (Constants.appOwnership === AppOwnership.Expo) {
+  if (isRunningInExpoGo()) {
     throw new PushDevelopmentBuildRequiredError();
   }
   const currentGeneration = generation;
